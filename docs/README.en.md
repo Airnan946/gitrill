@@ -22,7 +22,7 @@ GitRill is a desktop Git client for macOS, Windows and Linux. Built in Rust with
 
 ## Build packages
 
-Run the [packaging workflow](../.github/workflows/packages.yml) manually to rehearse all six builds with a temporary metadata signature. Publication requires a protected stable tag on the main branch, successful regression checks, a matching production signing key and verification of every draft attachment. Production signing and GitHub publication still need validation. Git must be installed separately.
+Run the [packaging workflow](../.github/workflows/packages.yml) manually to rehearse all six builds, test the RPMs in Fedora 44 containers on both architectures and sign the metadata with a temporary key. Publication requires a protected stable tag on the main branch, successful regression checks, a matching production signing key and verification of every draft attachment. Production signing and GitHub publication still need validation. Git must be installed separately.
 
 | Platform | Formats | Local build |
 | --- | --- | --- |

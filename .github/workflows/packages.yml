@@ -98,8 +98,31 @@ jobs:
           path: ${{ steps.files.outputs.dir }}
           if-no-files-found: error
           compression-level: 0
-  assemble:
+  fedora:
+    name: Fedora 44 RPM (${{ matrix.id }})
     needs: package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, id: linux-x64 }
+          - { runner: ubuntu-24.04-arm, id: linux-arm64 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ matrix.id }}
+          path: target/fedora
+      - name: Install, launch on Wayland, reinstall and remove the RPM
+        run: |
+          version=$(python3 -B scripts/package.py version)
+          scripts/verify-fedora.sh target/fedora "$version"
+  assemble:
+    needs: fedora
     runs-on: ubuntu-24.04
     environment: ${{ github.event_name == 'push' && 'release' || 'rehearsal' }}
     steps:
