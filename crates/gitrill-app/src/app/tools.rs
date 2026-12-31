@@ -74,7 +74,7 @@ impl GitRillApp {
             t!("interactive-rebase-title"),
             (700., height),
             |ui| {
-                ui.column().fill().gap(10).p(16).children(|ui| {
+                chrome::tool_body(ui, |ui| {
                     let mut valid = false;
                     match &mut self.interactive_rebase_draft {
                         Read::Ready(draft) => {
@@ -313,7 +313,7 @@ impl GitRillApp {
             t!("conflict-title"),
             (700., height),
             |ui| {
-                ui.column().fill().gap(10).p(16).children(|ui| {
+                chrome::tool_body(ui, |ui| {
                     ui.row()
                         .w_fill()
                         .h(30)
@@ -560,7 +560,7 @@ impl GitRillApp {
             t!("maintenance-title"),
             (560., height),
             |ui| {
-                ui.column().fill().p(16).gap(10).children(|ui| {
+                chrome::tool_body(ui, |ui| {
                     changed = ui
                         .checkbox(
                             &mut draft.include_ignored,
@@ -734,7 +734,7 @@ impl GitRillApp {
             t!("stats-title"),
             (560., height),
             |ui| {
-                ui.column().fill().p(18).gap(12).children(|ui| {
+                chrome::tool_body(ui, |ui| {
                     if view.loading {
                         ui.spinner();
                     } else if let Some(error) = &view.error {

@@ -53,10 +53,16 @@ impl GitRillApp {
             t!("bisect-title"),
             (
                 if active { 622. } else { 512. },
-                if active { 418. } else { 330. },
+                if active {
+                    418.
+                } else if view.error.is_some() {
+                    330.
+                } else {
+                    244.
+                },
             ),
             |ui| {
-                ui.column().fill().gap(10).p(16).children(|ui| {
+                chrome::tool_body(ui, |ui| {
                     if view.loading {
                         ui.spinner();
                         ui.spacer();
@@ -89,10 +95,7 @@ impl GitRillApp {
                                 ("bisect-bad-ref", &mut view.bad),
                                 ("bisect-good-ref", &mut view.good),
                             ] {
-                                ui.text(t!(key)).text_sm().muted();
-                                gitrill_ui::theme::field(ui, |ui| {
-                                    ui.text_input(value).aria_label(t!(key)).w_fill();
-                                });
+                                repo_fields::input(ui, key, value, None);
                             }
                             ui.text(t!("bisect-hint")).w_fill().text_sm().muted();
                             ui.spacer();
@@ -230,71 +233,57 @@ impl GitRillApp {
         let mut reset = false;
         let mut cancel = false;
         chrome::dialog(ui, "history-filter", t!("history-filter-title"), |ui| {
-            ui.column().w_fill().gap(6).children(|ui| {
-                ui.text(t!("history-filter-ref")).text_sm().muted();
-                repo_fields::picker_row(ui, |ui| {
-                    ui.text_input(&mut draft.revision)
-                        .unframed()
-                        .w_fill()
-                        .placeholder(t!("history-filter-ref-placeholder"))
-                        .aria_label(t!("history-filter-ref"));
-                    let pick = ui
-                        .button(t!("filter-pick"))
-                        .small()
-                        .icon(I::ChevronDown)
-                        .icon_only()
-                        .ghost()
-                        .tooltip(t!("filter-pick"))
-                        .response();
-                    ui.dropdown_menu(&pick).children(|ui| {
-                        if ui.menu_item(t!("history-all")).icon(I::History).clicked() {
-                            draft.revision.clear();
-                        }
-                        if let Some(repo) = self.active_repo() {
-                            chrome::ref_choices(ui, repo, |r| draft.revision = r.full_name);
-                        }
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::row(ui, t!("history-filter-ref"), |ui| {
+                    repo_fields::picker_row(ui, |ui| {
+                        ui.text_input(&mut draft.revision)
+                            .unframed()
+                            .w_fill()
+                            .placeholder(t!("history-filter-ref-placeholder"))
+                            .aria_label(t!("history-filter-ref"));
+                        let pick = ui
+                            .button(t!("filter-pick"))
+                            .small()
+                            .icon(I::ChevronDown)
+                            .icon_only()
+                            .ghost()
+                            .tooltip(t!("filter-pick"))
+                            .response();
+                        ui.dropdown_menu(&pick).children(|ui| {
+                            if ui.menu_item(t!("history-all")).icon(I::History).clicked() {
+                                draft.revision.clear();
+                            }
+                            if let Some(repo) = self.active_repo() {
+                                chrome::ref_choices(ui, repo, |r| draft.revision = r.full_name);
+                            }
+                        });
                     });
                 });
-                ui.text(t!("history-filter-author")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.author)
-                        .w_fill()
-                        .aria_label(t!("history-filter-author"));
-                });
-                ui.text(t!("history-filter-message")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.message)
-                        .w_fill()
-                        .aria_label(t!("history-filter-message"));
-                });
-                ui.row().w_fill().gap(8).children(|ui| {
+                repo_fields::input(ui, "history-filter-author", &mut draft.author, None);
+                repo_fields::input(ui, "history-filter-message", &mut draft.message, None);
+                repo_fields::row(ui, t!("history-filter-since"), |ui| {
                     for (key, value) in [
                         ("history-filter-since", &mut draft.since),
                         ("history-filter-until", &mut draft.until),
                     ] {
-                        ui.column().w_fill().gap(6).children(|ui| {
+                        if key == "history-filter-until" {
                             ui.text(t!(key)).text_sm().muted();
-                            gitrill_ui::theme::field(ui, |ui| {
-                                ui.text_input(value)
-                                    .w_fill()
-                                    .placeholder(t!("history-date-example"))
-                                    .aria_label(t!(key));
-                            });
+                        }
+                        gitrill_ui::theme::field(ui, |ui| {
+                            ui.text_input(value)
+                                .w_fill()
+                                .placeholder(t!("history-date-example"))
+                                .aria_label(t!(key));
                         });
                     }
                 });
-                ui.text(t!("history-filter-path")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.path)
-                        .w_fill()
-                        .aria_label(t!("history-filter-path"));
-                });
-                ui.text(t!("history-filter-exclude-path")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.exclude_path)
-                        .w_fill()
-                        .aria_label(t!("history-filter-exclude-path"));
-                });
+                repo_fields::input(ui, "history-filter-path", &mut draft.path, None);
+                repo_fields::input(
+                    ui,
+                    "history-filter-exclude-path",
+                    &mut draft.exclude_path,
+                    None,
+                );
                 chrome::dialog_actions(ui, |ui| {
                     reset = ui.button(t!("history-filter-reset")).ghost().clicked();
                     ui.spacer();

@@ -10,14 +10,15 @@ impl GitRillApp {
         let mut cancel = false;
         let error = self.goto_line_error.clone();
         chrome::dialog(ui, "goto-line", t!("goto-line-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(t!("goto-line-number")).text_sm().muted();
-                let submitted = gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft)
-                        .small()
-                        .placeholder(t!("goto-line-number"))
-                        .aria_label(t!("goto-line-number"))
-                        .submitted()
+            ui.column().w_fill().gap(10).children(|ui| {
+                let submitted = repo_fields::row(ui, t!("goto-line-number"), |ui| {
+                    gitrill_ui::theme::field(ui, |ui| {
+                        ui.text_input(&mut draft)
+                            .w_fill()
+                            .autofocus()
+                            .aria_label(t!("goto-line-number"))
+                            .submitted()
+                    })
                 });
                 if submitted {
                     go = true;
@@ -98,8 +99,7 @@ impl GitRillApp {
         let mut apply = false;
         let mut cancel = false;
         chrome::dialog(ui, "apply-patch", t!("apply-patch-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(t!("apply-patch-file")).text_sm().muted();
+            ui.column().w_fill().gap(10).children(|ui| {
                 let valid = draft.check.field(
                     ui,
                     self.apply_patch_repo.as_deref(),
@@ -108,9 +108,9 @@ impl GitRillApp {
                     forms::Rule::Patch,
                     None,
                 );
-                ui.switch(&mut draft.mailbox, t!("apply-patch-mailbox"));
+                repo_fields::switch(ui, &mut draft.mailbox, "apply-patch-mailbox");
                 if draft.mailbox {
-                    ui.switch(&mut draft.three_way, t!("apply-patch-three-way"));
+                    repo_fields::switch(ui, &mut draft.three_way, "apply-patch-three-way");
                 }
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
@@ -164,14 +164,8 @@ impl GitRillApp {
         let mut create = false;
         let mut cancel = false;
         chrome::dialog(ui, "create-archive", t!("archive-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(t!("archive-target")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.target)
-                        .w_fill()
-                        .aria_label(t!("archive-target"));
-                });
-                ui.text(t!("archive-output")).text_sm().muted();
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::input(ui, "archive-target", &mut draft.target, None);
                 let output_ok = draft.check.field(
                     ui,
                     self.archive_repo.as_deref(),
@@ -180,7 +174,7 @@ impl GitRillApp {
                     forms::Rule::Output,
                     Some(&mut draft.overwrite),
                 );
-                ui.switch(&mut draft.zip, t!("archive-zip"));
+                repo_fields::switch(ui, &mut draft.zip, "archive-zip");
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -237,14 +231,8 @@ impl GitRillApp {
         let mut create = false;
         let mut cancel = false;
         chrome::dialog(ui, "format-patch", t!("format-patch-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(t!("format-patch-target")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.target)
-                        .w_fill()
-                        .aria_label(t!("format-patch-target"));
-                });
-                ui.text(t!("format-patch-output")).text_sm().muted();
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::input(ui, "format-patch-target", &mut draft.target, None);
                 let output_ok = draft.check.field(
                     ui,
                     self.format_patch_repo.as_deref(),

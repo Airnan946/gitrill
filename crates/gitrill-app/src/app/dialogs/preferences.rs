@@ -39,18 +39,15 @@ impl GitRillApp {
                         ))
                         .text_sm()
                         .muted()
-                        .truncate();
+                        .w_fill()
+                        .truncate()
+                        .tooltip(root.display());
                     }
                     None => {
                         ui.text(t!("workspaces-no-current")).text_sm().muted();
                     }
                 }
-                ui.text(t!("workspaces-name")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.name)
-                        .small()
-                        .aria_label(t!("workspaces-name"));
-                });
+                repo_fields::input(ui, "workspaces-name", &mut draft.name, None);
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -299,19 +296,9 @@ impl GitRillApp {
                             }
                         });
                 }
-                ui.row().h(2).children(|_| {});
-                ui.text(t!("custom-action-name")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.name)
-                        .w_fill()
-                        .aria_label(t!("custom-action-name"));
-                });
-                ui.text(t!("custom-action-command")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.command)
-                        .w_fill()
-                        .aria_label(t!("custom-action-command"));
-                });
+                ui.separator();
+                repo_fields::input(ui, "custom-action-name", &mut draft.name, None);
+                repo_fields::input(ui, "custom-action-command", &mut draft.command, None);
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -457,21 +444,22 @@ impl GitRillApp {
             })
             .or_else(|| inferred.map(|urls| urls.1));
         chrome::dialog(ui, "links", t!("links-title"), |ui| {
-            ui.column().w_fill().gap(6).children(|ui| {
-                ui.text(t!("links-issue-template")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.issue)
-                        .w_fill()
-                        .placeholder(t!("links-issue-placeholder"))
-                        .aria_label(t!("links-issue-template"));
-                });
-                ui.text(t!("links-pr-template")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.pr)
-                        .w_fill()
-                        .placeholder(t!("links-pr-placeholder"))
-                        .aria_label(t!("links-pr-template"));
-                });
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::input(
+                    ui,
+                    "links-issue-template",
+                    &mut draft.issue,
+                    Some("links-issue-placeholder"),
+                );
+                repo_fields::input(
+                    ui,
+                    "links-pr-template",
+                    &mut draft.pr,
+                    Some("links-pr-placeholder"),
+                );
+                if issue_preview.is_some() || pr_preview.is_some() {
+                    ui.separator();
+                }
                 if let Some(url) = &issue_preview {
                     ui.text(format!("{}: {url}", t!("links-issue-preview")))
                         .w_fill()

@@ -914,6 +914,17 @@ pub(super) fn review_ref(ui: &mut Ui<'_>, label: &'static str, name: &str, head:
     });
 }
 
+/// The wide dialog header already provides most of the space above the form.
+pub(super) fn tool_body(ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>)) {
+    ui.column()
+        .fill()
+        .px(16)
+        .pt(4)
+        .pb(16)
+        .gap(10)
+        .children(body);
+}
+
 pub(super) fn dialog_actions(ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>)) {
     ui.row().w_fill().items_center().pt(6).gap(8).children(body);
 }

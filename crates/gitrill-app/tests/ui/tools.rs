@@ -499,3 +499,66 @@ fn maintenance_dialog_cleans_untracked_and_restores_assume_unchanged() {
         "GC should complete"
     );
 }
+
+#[test]
+fn history_dates_and_gitflow_fields_fit_in_each_language() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("tools");
+    init_repo_with_history(&repo, "Main", "Feature");
+    for (lang, filter, since, until, name, cancel) in [
+        (
+            "en-US",
+            "Filter…",
+            "Since",
+            "Until",
+            "Branch Name",
+            "Cancel",
+        ),
+        ("zh-CN", "筛选…", "起始时间", "结束时间", "分支名称", "取消"),
+        ("zh-TW", "篩選…", "起始時間", "結束時間", "分支名稱", "取消"),
+    ] {
+        cpui::i18n::set_language(lang);
+        for (w, height, scale, theme) in [
+            (900, 600, 1., gitrill_ui::light()),
+            (1280, 800, 2., gitrill_ui::dark()),
+        ] {
+            let mut h = Harness::with(
+                cpui_test::Setup::new()
+                    .size(w, height)
+                    .scale(scale)
+                    .theme(theme),
+                GitRillApp::for_test_open(repo.clone()),
+            );
+            assert!(wait_until(&mut h, |h| h
+                .find(Role::Button, filter)
+                .is_some()));
+            h.click(Role::Button, filter);
+            let first = h.get(Role::TextInput, since).rect();
+            let last = h.get(Role::TextInput, until).rect();
+            assert_eq!(first.y, last.y);
+            assert!(first.w >= 110. && last.w >= 110. && first.x + first.w < last.x);
+            let footer = h.get(Role::Button, cancel).rect();
+            assert!(footer.y + footer.h < height as f32);
+            assert!(h.all(Role::TextInput).iter().all(|input| {
+                let r = input.rect();
+                r.y > 0. && r.y + r.h < footer.y
+            }));
+            h.click(Role::Button, cancel);
+            h.shortcut(Shortcut::command('p'));
+            h.type_text("GitFlow");
+            assert!(wait_until(&mut h, |h| h
+                .find(Role::Button, "GitFlow…")
+                .is_some()));
+            h.click(Role::Button, "GitFlow…");
+            let kind = h.only(Role::ComboBox).rect();
+            let branch = h.get(Role::TextInput, name).rect();
+            let footer = h.get(Role::Button, cancel).rect();
+            assert_eq!(kind.y, branch.y);
+            assert!(kind.x + kind.w < branch.x);
+            assert!((14.0..=36.0).contains(&(footer.y - branch.y - branch.h)));
+            h.click(Role::Button, cancel);
+        }
+    }
+}

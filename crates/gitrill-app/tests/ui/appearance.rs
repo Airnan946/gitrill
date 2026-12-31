@@ -437,3 +437,74 @@ fn localized_copy_preserves_user_text_and_distinguishes_git_actions() {
     }
     cpui::i18n::set_language("en-US");
 }
+
+#[test]
+fn repository_forms_align_labels_inputs_pickers_and_options() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("示例");
+    init_repo_with_history(&repo, "Main", "Feature");
+    for (lang, branch, add, name, start, ssh) in [
+        (
+            "en-US",
+            "New Branch…",
+            "Add Remote…",
+            "Name",
+            "Start Point",
+            "SSH Key",
+        ),
+        (
+            "zh-CN",
+            "新建分支…",
+            "添加远端…",
+            "名称",
+            "起点",
+            "SSH 密钥",
+        ),
+        (
+            "zh-TW",
+            "新建分支…",
+            "添加遠端…",
+            "名稱",
+            "起點",
+            "SSH 密鑰",
+        ),
+    ] {
+        cpui::i18n::set_language(lang);
+        for (w, height, scale, theme) in [
+            (900, 600, 1.5, gitrill_ui::light()),
+            (1280, 800, 2., gitrill_ui::dark()),
+        ] {
+            let mut h = Harness::with(
+                cpui_test::Setup::new()
+                    .size(w, height)
+                    .scale(scale)
+                    .theme(theme),
+                GitRillApp::for_test_open(repo.clone()),
+            );
+            for (action, last) in [(branch, start), (add, ssh)] {
+                assert!(wait_until(&mut h, |h| h
+                    .find(Role::Button, action)
+                    .is_some()));
+                h.click(Role::Button, action);
+                let input = h.get(Role::TextInput, name).rect();
+                let label = h.get(Role::Label, name).rect();
+                assert!(label.x + label.w < input.x);
+                assert!((label.y + label.h / 2. - input.y - input.h / 2.).abs() < 1.);
+                let end = h.get(Role::TextInput, last).rect();
+                assert!(end.y >= input.y + input.h);
+                assert!((input.x..=input.x + 12.).contains(&end.x));
+                let option = h.only(Role::Switch).rect();
+                assert_eq!(option.x, input.x);
+                assert!(end.y + end.h < option.y && option.y + option.h < height as f32);
+                h.click(Role::TextInput, name);
+                h.type_text(&"long-name".repeat(24));
+                h.key(cpui::Key::Tab);
+                assert_ne!(h.focused().unwrap().id, h.get(Role::TextInput, name).id);
+                h.key(cpui::Key::Escape);
+                assert!(h.find(Role::TextInput, name).is_none());
+            }
+        }
+    }
+}

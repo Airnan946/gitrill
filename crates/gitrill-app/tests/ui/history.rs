@@ -335,6 +335,14 @@ fn compare_dialog_shows_changed_files_and_opens_diff() {
         }),
         "compare dialog should open"
     );
+    let base = harness.get(Role::TextInput, "Base").rect();
+    for control in [
+        harness.get(Role::TextInput, "Head").rect(),
+        harness.get(Role::Button, "Swap revisions").rect(),
+        harness.get(Role::Button, "Compare").rect(),
+    ] {
+        assert_eq!(base.y + base.h, control.y + control.h);
+    }
     harness.click(Role::TextInput, "Base");
     harness.type_text("HEAD~1");
     harness.click(Role::TextInput, "Head");

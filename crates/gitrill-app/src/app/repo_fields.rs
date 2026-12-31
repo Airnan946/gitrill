@@ -1,10 +1,42 @@
 //! Shared repository input fields and workspace placement.
 use super::*;
 
-pub(super) fn row(ui: &mut Ui<'_>, label: impl std::fmt::Display, draw: impl FnOnce(&mut Ui<'_>)) {
+pub(super) fn row<R>(
+    ui: &mut Ui<'_>,
+    label: impl std::fmt::Display,
+    draw: impl FnOnce(&mut Ui<'_>) -> R,
+) -> R {
     ui.row().w_fill().gap(10).items_center().children(|ui| {
-        ui.text(label).muted().w(92);
-        draw(ui);
+        ui.text(label).text_sm().muted().w(108);
+        draw(ui)
+    })
+}
+
+pub(super) fn input(
+    ui: &mut Ui<'_>,
+    label: &'static str,
+    value: &mut String,
+    hint: Option<&'static str>,
+) {
+    row(ui, t!(label), |ui| {
+        gitrill_ui::theme::field(ui, |ui| {
+            let input = ui.text_input(value).w_fill().aria_label(t!(label));
+            if let Some(key) = hint {
+                input.placeholder(t!(key));
+            }
+        });
+    });
+}
+
+pub(super) fn switch(ui: &mut Ui<'_>, value: &mut bool, label: &'static str) {
+    row(ui, "", |ui| {
+        ui.switch(value, t!(label));
+    });
+}
+
+pub(super) fn value(ui: &mut Ui<'_>, label: &'static str, value: &str) {
+    row(ui, t!(label), |ui| {
+        ui.text(value).font_semibold().w_fill().tooltip(value);
     });
 }
 

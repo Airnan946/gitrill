@@ -19,38 +19,40 @@ pub(super) fn path_field(
         *field = value.to_string_lossy().into_owned();
         changed = true;
     }
-    repo_fields::picker_row(ui, |ui| {
-        let placeholder = format!("{label}-placeholder");
-        changed |= ui
-            .text_input(field)
-            .unframed()
-            .w_fill()
-            .aria_label(t!(label))
-            .when(label != "remote-ssh-key", |b| {
-                b.placeholder(t!(&placeholder))
-            })
-            .changed();
-        if ui
-            .button(t!("path-browse"))
-            .small()
-            .icon(I::FolderOpen)
-            .icon_only()
-            .ghost()
-            .tooltip(t!("path-browse"))
-            .clicked()
-        {
-            let dialog = match label {
-                "archive-output" | "format-patch-output" => FileDialog::save_file(),
-                "remote-ssh-key" | "apply-patch-file" => FileDialog::open_file(),
-                _ => FileDialog::open_folder(),
-            };
-            let dialog = if let Some(root) = root {
-                dialog.directory(root)
-            } else {
-                dialog
-            };
-            ui.show_file_dialog(label, dialog.title(t!(label).to_string()));
-        }
+    repo_fields::row(ui, t!(label), |ui| {
+        repo_fields::picker_row(ui, |ui| {
+            let placeholder = format!("{label}-placeholder");
+            changed |= ui
+                .text_input(field)
+                .unframed()
+                .w_fill()
+                .aria_label(t!(label))
+                .when(label != "remote-ssh-key", |b| {
+                    b.placeholder(t!(&placeholder))
+                })
+                .changed();
+            if ui
+                .button(t!("path-browse"))
+                .small()
+                .icon(I::FolderOpen)
+                .icon_only()
+                .ghost()
+                .tooltip(t!("path-browse"))
+                .clicked()
+            {
+                let dialog = match label {
+                    "archive-output" | "format-patch-output" => FileDialog::save_file(),
+                    "remote-ssh-key" | "apply-patch-file" => FileDialog::open_file(),
+                    _ => FileDialog::open_folder(),
+                };
+                let dialog = if let Some(root) = root {
+                    dialog.directory(root)
+                } else {
+                    dialog
+                };
+                ui.show_file_dialog(label, dialog.title(t!(label).to_string()));
+            }
+        });
     });
     changed
 }
@@ -65,16 +67,13 @@ pub(super) fn remote_fields(
         ("remote-url", &mut draft.url),
         ("remote-push-url", &mut draft.push_url),
     ] {
-        ui.text(t!(key)).text_sm().muted();
-        gitrill_ui::theme::field(ui, |ui| {
-            ui.text_input(value).w_fill().aria_label(t!(key));
-        });
+        repo_fields::input(ui, key, value, None);
     }
-    ui.text(t!("remote-ssh-key")).text_sm().muted();
     path_field(ui, &mut draft.ssh_key, "remote-ssh-key", None);
-    ui.switch(
+    repo_fields::switch(
+        ui,
         &mut draft.disable_auto_fetch,
-        t!("remote-disable-auto-fetch"),
+        "remote-disable-auto-fetch",
     );
     let name = draft.name.trim();
     let duplicate = repo.is_some_and(|r| {

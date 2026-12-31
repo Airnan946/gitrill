@@ -9,29 +9,26 @@ impl GitRillApp {
         let mut save = false;
         let mut cancel = false;
         chrome::dialog(ui, "git-credentials", t!("git-credentials-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(t!("git-credentials-ssh-key")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.ssh_key)
-                        .w_fill()
-                        .placeholder(t!("git-credentials-ssh-key-placeholder"))
-                        .aria_label(t!("git-credentials-ssh-key"));
-                });
-                ui.text(t!("git-credentials-helper")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.credential_helper)
-                        .w_fill()
-                        .placeholder(t!("git-credentials-helper-placeholder"))
-                        .aria_label(t!("git-credentials-helper"));
-                });
-                ui.text(t!("git-credentials-signing-key")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.signing_key)
-                        .w_fill()
-                        .placeholder(t!("git-credentials-signing-key-placeholder"))
-                        .aria_label(t!("git-credentials-signing-key"));
-                });
-                ui.switch(&mut draft.sign_commits, t!("git-credentials-sign"));
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::input(
+                    ui,
+                    "git-credentials-ssh-key",
+                    &mut draft.ssh_key,
+                    Some("git-credentials-ssh-key-placeholder"),
+                );
+                repo_fields::input(
+                    ui,
+                    "git-credentials-helper",
+                    &mut draft.credential_helper,
+                    Some("git-credentials-helper-placeholder"),
+                );
+                repo_fields::input(
+                    ui,
+                    "git-credentials-signing-key",
+                    &mut draft.signing_key,
+                    Some("git-credentials-signing-key-placeholder"),
+                );
+                repo_fields::switch(ui, &mut draft.sign_commits, "git-credentials-sign");
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -70,14 +67,8 @@ impl GitRillApp {
         let mut add = false;
         let mut cancel = false;
         chrome::dialog(ui, "submodule-add", t!("submodule-add-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(t!("submodule-url")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.url)
-                        .w_fill()
-                        .aria_label(t!("submodule-url"));
-                });
-                ui.text(t!("submodule-path")).text_sm().muted();
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::input(ui, "submodule-url", &mut draft.url, None);
                 forms::path_field(
                     ui,
                     &mut draft.path,
@@ -90,13 +81,12 @@ impl GitRillApp {
                 if invalid_path {
                     ui.text(t!("module-relative")).muted().text_sm();
                 }
-                ui.text(t!("submodule-branch")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.branch)
-                        .w_fill()
-                        .placeholder(t!("submodule-branch-placeholder"))
-                        .aria_label(t!("submodule-branch"));
-                });
+                repo_fields::input(
+                    ui,
+                    "submodule-branch",
+                    &mut draft.branch,
+                    Some("submodule-branch-placeholder"),
+                );
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -148,7 +138,7 @@ impl GitRillApp {
         let mut add = false;
         let mut cancel = false;
         chrome::dialog(ui, "remote-add", t!("remote-add-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
+            ui.column().w_fill().gap(10).children(|ui| {
                 let valid = forms::remote_fields(ui, &mut draft, self.active_repo());
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
@@ -193,20 +183,9 @@ impl GitRillApp {
         let mut rename = false;
         let mut cancel = false;
         chrome::dialog(ui, "remote-rename", t!("remote-rename-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(format_args!(
-                    "{}: {}",
-                    t!("remote-old-name"),
-                    draft.old_name
-                ))
-                .text_sm()
-                .muted();
-                ui.text(t!("remote-new-name")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.new_name)
-                        .w_fill()
-                        .aria_label(t!("remote-new-name"));
-                });
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::value(ui, "remote-old-name", &draft.old_name);
+                repo_fields::input(ui, "remote-new-name", &mut draft.new_name, None);
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -258,16 +237,9 @@ impl GitRillApp {
         let mut save = false;
         let mut cancel = false;
         chrome::dialog(ui, "remote-url", t!("remote-change-url-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(format_args!("{}: {}", t!("remote-name"), draft.name))
-                    .text_sm()
-                    .muted();
-                ui.text(t!("remote-url")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.url)
-                        .w_fill()
-                        .aria_label(t!("remote-url"));
-                });
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::value(ui, "remote-name", &draft.name);
+                repo_fields::input(ui, "remote-url", &mut draft.url, None);
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -317,7 +289,7 @@ impl GitRillApp {
         let mut save = false;
         let mut cancel = false;
         chrome::dialog(ui, "remote-settings", t!("remote-settings-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
+            ui.column().w_fill().gap(10).children(|ui| {
                 let valid = forms::remote_fields(ui, &mut draft, self.active_repo());
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();

@@ -9,21 +9,15 @@ impl GitRillApp {
         let mut create = false;
         let mut cancel = false;
         chrome::dialog(ui, "branch-create", t!("branch-create-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(t!("branch-name")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.name)
-                        .w_fill()
-                        .aria_label(t!("branch-name"));
-                });
-                ui.text(t!("branch-start-point")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.start_point)
-                        .w_fill()
-                        .placeholder(t!("branch-start-point-placeholder"))
-                        .aria_label(t!("branch-start-point"));
-                });
-                ui.switch(&mut draft.checkout, t!("branch-create-checkout"));
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::input(ui, "branch-name", &mut draft.name, None);
+                repo_fields::input(
+                    ui,
+                    "branch-start-point",
+                    &mut draft.start_point,
+                    Some("branch-start-point-placeholder"),
+                );
+                repo_fields::switch(ui, &mut draft.checkout, "branch-create-checkout");
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -75,20 +69,9 @@ impl GitRillApp {
         let mut rename = false;
         let mut cancel = false;
         chrome::dialog(ui, "branch-rename", t!("branch-rename-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(format_args!(
-                    "{}: {}",
-                    t!("branch-old-name"),
-                    draft.old_name
-                ))
-                .text_sm()
-                .muted();
-                ui.text(t!("branch-new-name")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.new_name)
-                        .w_fill()
-                        .aria_label(t!("branch-new-name"));
-                });
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::value(ui, "branch-old-name", &draft.old_name);
+                repo_fields::input(ui, "branch-new-name", &mut draft.new_name, None);
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -134,26 +117,15 @@ impl GitRillApp {
         let mut create = false;
         let mut cancel = false;
         chrome::dialog(ui, "tag-create", t!("tag-create-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(t!("tag-name")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.name)
-                        .w_fill()
-                        .aria_label(t!("tag-name"));
-                });
-                ui.text(t!("tag-message")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.message)
-                        .w_fill()
-                        .aria_label(t!("tag-message"));
-                });
-                ui.text(t!("tag-target")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.target)
-                        .w_fill()
-                        .placeholder(t!("tag-target-placeholder"))
-                        .aria_label(t!("tag-target"));
-                });
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::input(ui, "tag-name", &mut draft.name, None);
+                repo_fields::input(ui, "tag-message", &mut draft.message, None);
+                repo_fields::input(
+                    ui,
+                    "tag-target",
+                    &mut draft.target,
+                    Some("tag-target-placeholder"),
+                );
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -208,14 +180,9 @@ impl GitRillApp {
         let mut create = false;
         let mut cancel = false;
         chrome::dialog(ui, "stash-create", t!("stash-create-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(t!("stash-message")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.message)
-                        .w_fill()
-                        .aria_label(t!("stash-message"));
-                });
-                ui.switch(&mut draft.include_untracked, t!("stash-include-untracked"));
+            ui.column().w_fill().gap(10).children(|ui| {
+                repo_fields::input(ui, "stash-message", &mut draft.message, None);
+                repo_fields::switch(ui, &mut draft.include_untracked, "stash-include-untracked");
                 let eligible = tracked || (untracked && draft.include_untracked);
                 if !tracked && !untracked {
                     ui.text(t!("stash-no-changes")).text_sm().muted();
@@ -265,8 +232,7 @@ impl GitRillApp {
         let mut create = false;
         let mut cancel = false;
         chrome::dialog(ui, "worktree-create", t!("worktree-create-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
-                ui.text(t!("worktree-path")).text_sm().muted();
+            ui.column().w_fill().gap(10).children(|ui| {
                 let valid = draft.check.field(
                     ui,
                     self.worktree_create_repo.as_deref(),
@@ -275,14 +241,13 @@ impl GitRillApp {
                     forms::Rule::Worktree,
                     None,
                 );
-                ui.switch(&mut draft.new_branch, t!("worktree-new-branch"));
-                ui.text(t!("worktree-branch")).text_sm().muted();
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut draft.branch)
-                        .w_fill()
-                        .placeholder(t!("worktree-branch-placeholder"))
-                        .aria_label(t!("worktree-branch"));
-                });
+                repo_fields::switch(ui, &mut draft.new_branch, "worktree-new-branch");
+                repo_fields::input(
+                    ui,
+                    "worktree-branch",
+                    &mut draft.branch,
+                    Some("worktree-branch-placeholder"),
+                );
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
                     cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -334,7 +299,7 @@ impl GitRillApp {
         let mut apply = false;
         let mut cancel = false;
         chrome::dialog(ui, "reset-commit", t!("reset-commit-title"), |ui| {
-            ui.column().w_fill().gap(8).children(|ui| {
+            ui.column().w_fill().gap(10).children(|ui| {
                 if let Some(review) = &self.reset_repo {
                     ui.text(review.summary()).w_fill().line_clamp(2);
                 }

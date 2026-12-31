@@ -22,17 +22,17 @@ impl GitRillApp {
             (
                 512.,
                 (if draft.step == FlowStep::Init {
-                    256.
+                    204.
                 } else if draft.step == FlowStep::Finish && draft.kind != GitFlowKind::Feature {
-                    388.
+                    268.
                 } else {
-                    332.
+                    224.
                 }) + if blocked { 96. } else { 0. },
             ),
             |ui| {
-                ui.column().fill().p(16).gap(10).children(|ui| {
+                chrome::tool_body(ui, |ui| {
                     ui.scroll().fill().children(|ui| {
-                        ui.column().w_fill().gap(8).children(|ui| {
+                        ui.column().w_fill().gap(12).children(|ui| {
                             if blocked {
                                 ui.alert(t!("flow-recover")).warning();
                             }
@@ -44,33 +44,35 @@ impl GitRillApp {
                             if draft.step == FlowStep::Init {
                                 ui.text(t!("flow-init-hint")).w_fill().muted();
                             } else {
-                                ui.text(t!("flow-kind")).text_sm().muted();
-                                gitrill_ui::theme::field(ui, |ui| {
-                                    ui.select(
-                                        &mut draft.kind,
-                                        &[
-                                            (GitFlowKind::Feature, "feature"),
-                                            (GitFlowKind::Release, "release"),
-                                            (GitFlowKind::Hotfix, "hotfix"),
-                                        ],
-                                    )
-                                    .w_fill();
-                                });
-                                ui.text(t!("gitflow-name")).text_sm().muted();
-                                gitrill_ui::theme::field(ui, |ui| {
-                                    ui.text_input(&mut draft.name)
-                                        .w_fill()
-                                        .aria_label(t!("gitflow-name"));
+                                ui.row().w_fill().gap(12).children(|ui| {
+                                    ui.column().w(164).gap(6).children(|ui| {
+                                        ui.text(t!("flow-kind")).text_sm().muted();
+                                        gitrill_ui::theme::field(ui, |ui| {
+                                            ui.select(
+                                                &mut draft.kind,
+                                                &[
+                                                    (GitFlowKind::Feature, "feature"),
+                                                    (GitFlowKind::Release, "release"),
+                                                    (GitFlowKind::Hotfix, "hotfix"),
+                                                ],
+                                            )
+                                            .aria_label(t!("flow-kind"))
+                                            .w_fill();
+                                        });
+                                    });
+                                    ui.column().w_fill().gap(6).children(|ui| {
+                                        ui.text(t!("gitflow-name")).text_sm().muted();
+                                        gitrill_ui::theme::field(ui, |ui| {
+                                            ui.text_input(&mut draft.name)
+                                                .w_fill()
+                                                .aria_label(t!("gitflow-name"));
+                                        });
+                                    });
                                 });
                                 if draft.step == FlowStep::Finish
                                     && draft.kind != GitFlowKind::Feature
                                 {
-                                    ui.text(t!("gitflow-tag")).text_sm().muted();
-                                    gitrill_ui::theme::field(ui, |ui| {
-                                        ui.text_input(&mut draft.tag)
-                                            .w_fill()
-                                            .aria_label(t!("gitflow-tag"));
-                                    });
+                                    repo_fields::input(ui, "gitflow-tag", &mut draft.tag, None);
                                 }
                             }
                         });
@@ -180,29 +182,24 @@ impl GitRillApp {
         let mut open_file = None;
         chrome::dialog(ui, "compare", t!("compare-title"), |ui| {
             ui.column().w_fill().gap(8).children(|ui| {
-                ui.row().w_fill().gap(6).children(|ui| {
-                    ui.column().w_fill().gap(2).children(|ui| {
-                        ui.text(t!("compare-base")).text_sm().muted();
-                        gitrill_ui::theme::field(ui, |ui| {
-                            changed |= ui
-                                .text_input(&mut view.base)
-                                .small()
-                                .placeholder(t!("compare-base-placeholder"))
-                                .aria_label(t!("compare-base"))
-                                .changed();
+                ui.row().w_fill().items_end().gap(10).children(|ui| {
+                    for (key, hint, value) in [
+                        ("compare-base", "compare-base-placeholder", &mut view.base),
+                        ("compare-head", "compare-head-placeholder", &mut view.head),
+                    ] {
+                        ui.column().w_fill().gap(6).children(|ui| {
+                            ui.text(t!(key)).text_sm().muted();
+                            gitrill_ui::theme::field(ui, |ui| {
+                                changed |= ui
+                                    .text_input(value)
+                                    .small()
+                                    .w_fill()
+                                    .placeholder(t!(hint))
+                                    .aria_label(t!(key))
+                                    .changed();
+                            });
                         });
-                    });
-                    ui.column().w_fill().gap(2).children(|ui| {
-                        ui.text(t!("compare-head")).text_sm().muted();
-                        gitrill_ui::theme::field(ui, |ui| {
-                            changed |= ui
-                                .text_input(&mut view.head)
-                                .small()
-                                .placeholder(t!("compare-head-placeholder"))
-                                .aria_label(t!("compare-head"))
-                                .changed();
-                        });
-                    });
+                    }
                     if tool_button(ui, "nav-swap", I::ArrowLeftRight, false, false) {
                         std::mem::swap(&mut view.base, &mut view.head);
                         changed = true;
@@ -319,6 +316,11 @@ impl GitRillApp {
         }
         let was_pending = matches!(draft.patterns, inspector::Read::Pending(_));
         draft.patterns.poll();
+        // Always leave room for the asynchronous dependency warning.
+        let extra_rows = match &draft.patterns {
+            inspector::Read::Ready(items) => items.len().saturating_sub(1).min(3),
+            _ => 0,
+        };
         let mut untrack = None;
         let mut cancel = false;
         let closed = chrome::wide_dialog(
@@ -326,20 +328,21 @@ impl GitRillApp {
             "lfs",
             t!("lfs-title"),
             t!("lfs-title"),
-            (512., 394.),
+            (512., 344. + 34. * extra_rows as f32),
             |ui| {
-                ui.column().fill().p(16).gap(10).children(|ui| {
-                    ui.text(t!("lfs-pattern")).text_sm().muted();
-                    let changed = gitrill_ui::theme::field(ui, |ui| {
-                        ui.text_input(&mut draft.pattern)
-                            .w_fill()
-                            .autofocus()
-                            .placeholder(t!("lfs-pattern-placeholder"))
-                            .aria_label(t!("lfs-pattern"))
-                            .changed()
+                chrome::tool_body(ui, |ui| {
+                    let changed = repo_fields::row(ui, t!("lfs-pattern"), |ui| {
+                        gitrill_ui::theme::field(ui, |ui| {
+                            ui.text_input(&mut draft.pattern)
+                                .w_fill()
+                                .autofocus()
+                                .placeholder(t!("lfs-pattern-placeholder"))
+                                .aria_label(t!("lfs-pattern"))
+                                .changed()
+                        })
                     });
                     ui.text(t!("lfs-hint")).text_sm().muted().w_fill();
-                    ui.row().h(2).children(|_| {});
+                    ui.separator();
                     ui.text(t!("lfs-patterns")).font_semibold();
                     if let inspector::Read::Ready(patterns) = &draft.patterns {
                         if changed || was_pending {
@@ -352,7 +355,7 @@ impl GitRillApp {
                             ui.list(patterns.len()).row_height(34).fill().show(|ui, n| {
                                 let pattern = &patterns[n];
                                 ui.row().fill().items_center().gap(8).children(|ui| {
-                                    ui.text(pattern).mono().truncate().w_fill();
+                                    ui.text(pattern).mono().truncate().w_fill().tooltip(pattern);
                                     if ui
                                         .button(format_args!("{} {pattern}", t!("lfs-remove")))
                                         .icon(I::Trash)
