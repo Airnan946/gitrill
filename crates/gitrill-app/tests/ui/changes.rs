@@ -717,3 +717,43 @@ fn filter_invalidates_preview_and_scopes_writes() {
         "changed"
     );
 }
+
+#[test]
+fn double_click_toggles_only_the_clicked_file() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_with_history(&repo, "Main work", "Topic work");
+    for name in ["base.txt", "main.txt"] {
+        std::fs::write(repo.join(name), "updated\n").unwrap();
+    }
+    let mut h = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Main work")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "M main.txt")
+        .is_some()));
+    h.click(Role::Button, "M base.txt");
+    assert_eq!(git_stdout(&repo, &["diff", "--cached", "--name-only"]), "");
+    h.double_click(Role::Button, "M main.txt");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Unstage File")
+        .is_some()));
+    assert_eq!(
+        git_stdout(&repo, &["diff", "--cached", "--name-only"]),
+        "main.txt\n"
+    );
+    h.double_click(Role::Button, "M main.txt");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Stage File")
+        .is_some()));
+    assert_eq!(git_stdout(&repo, &["diff", "--cached", "--name-only"]), "");
+    assert_eq!(
+        git_stdout(&repo, &["diff", "--name-only"]),
+        "base.txt\nmain.txt\n"
+    );
+}

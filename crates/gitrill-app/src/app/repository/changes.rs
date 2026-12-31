@@ -139,6 +139,18 @@ impl WorkingPane {
                                 counts: repo.line_stats.get(staged, &change.path),
                             }
                             .show(ui, &label, actions);
+                            let input = ui.input();
+                            if response.double_clicked()
+                                && actions
+                                && !repo.working.mutating
+                                && self.selection.contains(staged, change)
+                                && !(input.command || input.shift)
+                            {
+                                self.action = Some(WorkingAction::Bulk {
+                                    changes: vec![change.clone()],
+                                    staged,
+                                });
+                            }
                             if sidebar::activated(ui, &response) || response.secondary_clicked() {
                                 if !response.secondary_clicked()
                                     || !self.selection.contains(staged, change)
