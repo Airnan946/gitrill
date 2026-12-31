@@ -508,3 +508,59 @@ fn repository_forms_align_labels_inputs_pickers_and_options() {
         }
     }
 }
+
+#[test]
+fn focused_inputs_paint_a_single_border_with_no_outer_halo() {
+    #[derive(Default)]
+    struct Fields {
+        name: String,
+        notes: String,
+    }
+    impl cpui::App for Fields {
+        fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+            ui.column().fill().p(24).gap(18).children(|ui| {
+                gitrill_ui::theme::field(ui, |ui| {
+                    ui.text_input(&mut self.name).aria_label("Name").w_fill();
+                });
+                gitrill_ui::theme::field(ui, |ui| {
+                    ui.textarea(&mut self.notes)
+                        .aria_label("Notes")
+                        .w_fill()
+                        .h(72);
+                });
+            });
+        }
+    }
+    for theme in [gitrill_ui::light(), gitrill_ui::dark()] {
+        for scale in [1., 2.] {
+            let mut h = Harness::with(
+                cpui_test::Setup::new()
+                    .size(320, 200)
+                    .theme(theme)
+                    .scale(scale),
+                Fields::default(),
+            );
+            h.settle();
+            let idle = h.snapshot().pixels.clone();
+            for (role, label) in [
+                (Role::TextInput, "Name"),
+                (Role::MultilineTextInput, "Notes"),
+            ] {
+                let field = h.get(role, label).rect();
+                h.key(cpui::Key::Tab);
+                h.settle();
+                assert_eq!(h.focused().unwrap().name(), Some(label));
+                let image = h.snapshot();
+                let x = ((field.x + field.w / 2.) * scale) as usize;
+                let y = (field.y * scale) as usize;
+                let at = |dy| (y + dy) * image.width as usize + x;
+                for offset in 1..=3 * scale as usize {
+                    let i = (y - offset) * image.width as usize + x;
+                    assert_eq!(image.pixels[i], idle[i], "{label} halo at -{offset}");
+                }
+                assert_ne!(image.pixels[at(0)], idle[at(0)], "{label} missing focus");
+                assert_eq!(image.pixels[at(scale as usize)], idle[at(scale as usize)]);
+            }
+        }
+    }
+}

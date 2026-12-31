@@ -192,7 +192,6 @@ impl GitRillApp {
                             gitrill_ui::theme::field(ui, |ui| {
                                 changed |= ui
                                     .text_input(value)
-                                    .small()
                                     .w_fill()
                                     .placeholder(t!(hint))
                                     .aria_label(t!(key))
@@ -200,11 +199,11 @@ impl GitRillApp {
                             });
                         });
                     }
-                    if tool_button(ui, "nav-swap", I::ArrowLeftRight, false, false) {
+                    if repo_fields::swap_button(ui) {
                         std::mem::swap(&mut view.base, &mut view.head);
                         changed = true;
                     }
-                    if ui.button(t!("compare-show")).primary().small().clicked() {
+                    if ui.button(t!("compare-show")).primary().clicked() {
                         show = true;
                     }
                 });

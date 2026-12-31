@@ -730,22 +730,14 @@ pub(super) fn search(
                     events.sidebar_action = Some(SidebarAction::Filter(r))
                 });
             });
-            action.head = tool_button(
-                ui,
-                "history-head",
-                I::Locate,
-                false,
-                !repo.default_graph.iter().any(|r| r.head),
-            );
-            if (!matches!(repo.view.source, ViewSource::All) || search_method.is_some())
-                && ui
-                    .button(t!("repo-clear"))
-                    .small()
-                    .tooltip(t!("action-clear"))
-                    .clicked()
-            {
-                action.clear = true;
-            }
+            action.head = ui
+                .button(t!("history-head"))
+                .icon(I::Locate)
+                .icon_only()
+                .ghost()
+                .disabled(!repo.default_graph.iter().any(|r| r.head))
+                .tooltip(t!("history-head"))
+                .clicked();
             let mode = search_method.map(|m| t!(search_label(m)).to_string());
             let placeholder = if mode.is_some() || width < 800. {
                 "repo-search-placeholder"
@@ -764,6 +756,16 @@ pub(super) fn search(
                 action.changed = input.changed();
                 action.focused = input.focused();
                 action.submit = cleared || input.submitted();
+                // Clearing text restores the active scope. Once the text is
+                // empty, use the same slot to reset the remaining filters.
+                if !cleared
+                    && search_query.is_empty()
+                    && (repo.filter_ref.is_some() || search_method.is_some())
+                    && tool_button(ui, "action-clear", I::Close, false, false)
+                {
+                    action.clear = true;
+                    ui.focus(&input);
+                }
                 if focus_search {
                     ui.focus(&input);
                 }

@@ -40,6 +40,15 @@ pub(super) fn value(ui: &mut Ui<'_>, label: &'static str, value: &str) {
     });
 }
 
+pub(super) fn swap_button(ui: &mut Ui<'_>) -> bool {
+    ui.button(t!("nav-swap"))
+        .icon(I::ArrowLeftRight)
+        .icon_only()
+        .ghost()
+        .tooltip(t!("nav-swap"))
+        .clicked()
+}
+
 pub(super) fn picker_row<R>(ui: &mut Ui<'_>, draw: impl FnOnce(&mut Ui<'_>) -> R) -> R {
     gitrill_ui::theme::field(ui, |ui| {
         let t = ui.theme();

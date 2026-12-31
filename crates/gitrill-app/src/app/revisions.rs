@@ -217,7 +217,7 @@ impl Revisions {
                     gitrill_ui::theme::field(ui, |ui| {
                         ui.select(&mut self.base, refs).w(w);
                     });
-                    if tool_button(ui, "nav-swap", I::ArrowLeftRight, false, false) {
+                    if repo_fields::swap_button(ui) {
                         std::mem::swap(&mut self.base, &mut self.target);
                     }
                     ui.text(t!("compare-head")).muted();

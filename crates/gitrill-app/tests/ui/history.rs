@@ -92,7 +92,7 @@ fn filters_history_through_sidebar_and_command_palette() {
     );
 
     // Clear restores the full history.
-    harness.click(Role::Button, "Clear");
+    harness.click(Role::Button, "Clear Filter / Search");
     assert!(
         wait_until(&mut harness, |h| h
             .find(Role::Button, "Main only")
@@ -163,11 +163,13 @@ fn searches_commits_and_shows_commit_detail() {
         "search should show only matching commits"
     );
 
+    assert!(harness.find(Role::Button, "Clear").is_none());
     assert!(
-        wait_until(&mut harness, |h| h.find(Role::Button, "Clear").is_some()),
-        "clear action should be available"
+        harness
+            .find(Role::Button, "Clear Filter / Search")
+            .is_none()
     );
-    harness.click(Role::Button, "Clear");
+    harness.click(Role::Button, "Clear search text");
     assert!(
         wait_until(&mut harness, |h| h
             .find(Role::Button, "Main only")
@@ -341,7 +343,7 @@ fn compare_dialog_shows_changed_files_and_opens_diff() {
         harness.get(Role::Button, "Swap revisions").rect(),
         harness.get(Role::Button, "Compare").rect(),
     ] {
-        assert_eq!(base.y + base.h, control.y + control.h);
+        assert_eq!((base.y, base.h), (control.y, control.h));
     }
     harness.click(Role::TextInput, "Base");
     harness.type_text("HEAD~1");
@@ -530,7 +532,7 @@ fn filters_history_with_multiple_conditions() {
         }),
         "multi-condition filter should restrict history"
     );
-    harness.click(Role::Button, "Clear");
+    harness.click(Role::Button, "Clear Filter / Search");
     assert!(
         wait_until(&mut harness, |h| {
             h.find(Role::Button, "Main only").is_some()
@@ -629,7 +631,7 @@ fn history_scope_filters_without_checkout_and_header_switches_branch() {
         git_stdout(&repo, &["branch", "--show-current"]).trim(),
         "main"
     );
-    h.click(Role::Button, "Clear");
+    h.click(Role::Button, "Clear Filter / Search");
     assert!(wait_until(&mut h, |h| h
         .find(Role::Button, "Main work")
         .is_some()));
@@ -802,9 +804,16 @@ fn search_mode_changes_and_retries_keep_the_branch_until_explicit_reset() {
         "Search commits…",
         &["Clear search text", "Search mode", "Filter…"],
     );
+    assert!(h.find(Role::Button, "Clear Filter / Search").is_none());
     h.click(Role::Button, "Clear search text");
     assert!(wait_until(&mut h, |h| scoped(h)
         && h.find(Role::Button, "Base commit").is_some()));
+    assert_inline_buttons(
+        &mut h,
+        "Search commits…",
+        &["Clear Filter / Search", "Search mode", "Filter…"],
+    );
+    assert!(h.find(Role::Button, "Clear search text").is_none());
     submit(&mut h, "[");
     assert!(wait_until(&mut h, |h| h
         .find(Role::Button, "Retry")
@@ -821,7 +830,7 @@ fn search_mode_changes_and_retries_keep_the_branch_until_explicit_reset() {
         git_stdout(&repo, &["symbolic-ref", "HEAD"]).trim(),
         "refs/heads/main"
     );
-    h.click(Role::Button, "Clear");
+    h.click(Role::Button, "Clear Filter / Search");
     assert!(wait_until(&mut h, |h| h
         .find(Role::Button, "Shared main")
         .is_some()));
@@ -923,5 +932,5 @@ fn disambiguates_names_and_opens_author_search_from_changes() {
         .is_some()));
     h.click(Role::Button, "Clear search text");
     h.frame();
-    assert!(h.find(Role::Button, "Clear").is_some());
+    assert!(h.find(Role::Button, "Clear Filter / Search").is_some());
 }

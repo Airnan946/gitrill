@@ -20,8 +20,8 @@ fn compact(base: Theme) -> Theme {
     .with_motion_effect(cpui::MotionEffect::Popup, false)
 }
 
-/// Keep CPUI's focus ring, invalid state and hit area. Only the idle field
-/// frame blends into its fill, leaving separators and checkboxes independent.
+/// CPUI already paints a one-pixel accent (or validation) border on focus.
+/// Hide the outer halo only within fields so keyboard focus stays visible elsewhere.
 pub fn field<R>(ui: &mut cpui::Ui<'_>, draw: impl FnOnce(&mut cpui::Ui<'_>) -> R) -> R {
     let theme = ui.theme();
     let fill = theme.surface.mix(
@@ -32,6 +32,7 @@ pub fn field<R>(ui: &mut cpui::Ui<'_>, draw: impl FnOnce(&mut cpui::Ui<'_>) -> R
         Theme {
             surface: fill,
             border: fill,
+            ring: theme.ring.alpha(0.),
             border_strong: fill.mix(theme.foreground, 0.24),
             ..theme
         },
