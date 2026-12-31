@@ -312,9 +312,7 @@ impl WorkingPane {
                                     }
                                 }
                                 if model.rows.is_empty() {
-                                    ui.row().px(12).children(|ui| {
-                                        ui.text(t!("repo-no-changes")).muted();
-                                    });
+                                    chrome::empty(ui, I::FileDiff, t!("repo-diff-empty"));
                                 } else {
                                     ui.separator();
                                     let can_edit = !change.is_conflicted()
@@ -396,25 +394,23 @@ impl WorkingPane {
                                         &mut self.image_position,
                                     );
                                 } else {
-                                    ui.row().px(12).children(|ui| {
-                                        ui.text(t!("diff-image-empty")).muted();
-                                    });
+                                    chrome::empty(ui, I::FileDiff, t!("diff-image-empty"));
                                 }
                             }
                         }
                     }
                 } else {
                     if repo.snapshot.changes.is_empty() {
-                        ui.empty(t!("repo-no-changes"));
+                        chrome::empty(ui, I::Check, t!("nav-clean"));
                     } else if !self.query.trim().is_empty()
                         && self
                             .sections
                             .as_ref()
                             .is_some_and(|r| r.iter().all(|s| s.files == 0))
                     {
-                        ui.empty(t!("working-none"));
+                        chrome::empty(ui, I::Search, t!("working-none"));
                     } else {
-                        ui.empty(t!("working-pick"));
+                        chrome::empty(ui, I::FileDiff, t!("working-pick"));
                     }
                 }
             });

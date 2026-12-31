@@ -238,7 +238,7 @@ impl Dialog {
                     self.preview(ui, repo, defaults);
                 });
             } else if matches!(self.parents, Read::Ready(_)) {
-                ui.empty(t!("mainline-select"));
+                chrome::empty(ui, I::GitBranch, t!("mainline-select"));
             }
         });
         ui.separator();
@@ -290,7 +290,7 @@ impl Dialog {
             return;
         };
         if plan.files().is_empty() {
-            ui.empty(t!("mainline-empty"));
+            chrome::empty(ui, I::FileDiff, t!("mainline-empty"));
             return;
         }
         if plan.head_matches_destination() {

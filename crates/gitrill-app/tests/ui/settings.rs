@@ -246,7 +246,7 @@ fn signed_commit_uses_credentials_settings() {
         wait_until(&mut harness, |h| {
             h.all(Role::Label)
                 .iter()
-                .any(|label| label.name() == Some("No local changes"))
+                .any(|label| label.name() == Some("Working tree clean"))
         }),
         "signed commit should complete"
     );

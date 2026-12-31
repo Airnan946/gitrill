@@ -223,7 +223,7 @@ impl Inspector {
         let Some(commit) = repo.selected_commit() else {
             self.preview = Preview::default();
             self.tree = Read::Idle;
-            ui.empty(t!("repo-empty"));
+            chrome::empty(ui, I::FileGit, t!("repo-empty"));
             return result;
         };
         if self.sha != commit.sha {
@@ -338,7 +338,11 @@ impl Inspector {
                 return;
             };
             if files.is_empty() {
-                ui.empty(t!("repo-list-empty"));
+                if tree {
+                    chrome::empty(ui, I::FileText, t!("repo-tree-empty"));
+                } else {
+                    chrome::empty(ui, I::FileDiff, t!("repo-files-empty"));
+                }
                 return;
             }
             let mut selected = self.selected.min(files.len() - 1);

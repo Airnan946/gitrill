@@ -658,6 +658,33 @@ pub(super) struct Search {
     pub focused: bool,
 }
 
+pub(super) fn empty(ui: &mut Ui<'_>, icon: I, message: impl std::fmt::Display) {
+    empty_panel(ui, |ui| empty_message(ui, icon, message));
+}
+
+pub(super) fn empty_panel(ui: &mut Ui<'_>, draw: impl FnOnce(&mut Ui<'_>)) {
+    ui.column()
+        .fill()
+        .px(16)
+        .items_center()
+        .justify_center()
+        .gap(10)
+        .children(draw);
+}
+
+pub(super) fn empty_message(ui: &mut Ui<'_>, icon: I, message: impl std::fmt::Display) {
+    let theme = ui.theme();
+    ui.icon(icon).size(24).text_color(if icon == I::Check {
+        theme.success
+    } else {
+        theme.muted_foreground
+    });
+    ui.text(message)
+        .w_fill()
+        .text_align(cpui::Align::Center)
+        .muted();
+}
+
 pub(super) fn search_label(method: CommitSearchMethod) -> &'static str {
     match method {
         CommitSearchMethod::ByMessage => "repo-search-message",

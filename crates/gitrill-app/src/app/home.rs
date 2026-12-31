@@ -361,7 +361,7 @@ impl GitRillApp {
                 ui.column().fill().children(|ui| {
                     let shown = self.home.visible_rows(library, &self.prefs);
                     if shown.is_empty() {
-                        ui.empty(t!("library-empty"));
+                        chrome::empty(ui, I::Search, t!("library-empty"));
                         return;
                     }
                     ui.list(shown.len()).fill().row_height(56).show(|ui, i| {
@@ -865,17 +865,19 @@ impl GitRillApp {
                     ))
                     .muted()
                     .text_sm();
-                    ui.row().h(14).children(|ui| ui.vertical_separator());
-                    if r.snapshot.changes.is_empty() {
-                        ui.text(t!("nav-clean")).muted().text_sm();
-                    } else {
-                        ui.text(format!(
-                            "{} {}",
-                            t!("nav-changes"),
-                            r.snapshot.changes.len()
-                        ))
-                        .muted()
-                        .text_sm();
+                    if !r.snapshot.changes.is_empty() || r.mode != RepoMode::WorkingCopy {
+                        ui.row().h(14).children(|ui| ui.vertical_separator());
+                        if r.snapshot.changes.is_empty() {
+                            ui.text(t!("nav-clean")).muted().text_sm();
+                        } else {
+                            ui.text(format!(
+                                "{} {}",
+                                t!("nav-changes"),
+                                r.snapshot.changes.len()
+                            ))
+                            .muted()
+                            .text_sm();
+                        }
                     }
                     if let Some(write) = self.writes.get(&r.path) {
                         ui.spinner();

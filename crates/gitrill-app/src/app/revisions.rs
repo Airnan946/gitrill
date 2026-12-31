@@ -100,7 +100,7 @@ impl Revisions {
                 });
             ui.separator();
             if stashes.is_empty() {
-                ui.empty(t!("repo-list-empty"));
+                chrome::empty(ui, I::Archive, t!("repo-stashes-empty"));
                 return None;
             }
             if !stashes.iter().any(|s| s.sha == self.stash) {
@@ -162,7 +162,7 @@ impl Revisions {
                 });
             ui.separator();
             let Some(parent) = stash.parents.first() else {
-                ui.empty(t!("stash-preview-incomplete"));
+                chrome::empty(ui, I::Archive, t!("stash-preview-incomplete"));
                 return None;
             };
             self.stash_files.show(
@@ -227,7 +227,7 @@ impl Revisions {
                 });
             ui.separator();
             if repo.snapshot.commits.is_empty() {
-                ui.empty(t!("repo-empty"));
+                chrome::empty(ui, I::FileGit, t!("repo-empty"));
                 return None;
             }
             self.compare_files.show(
@@ -383,7 +383,7 @@ impl Files {
         let comparison = match &self.files {
             Read::Ready(data) if !data.files.is_empty() => data,
             Read::Ready(_) => {
-                ui.empty(t!("compare-empty"));
+                chrome::empty(ui, I::FileDiff, t!("compare-empty"));
                 return None;
             }
             _ => {

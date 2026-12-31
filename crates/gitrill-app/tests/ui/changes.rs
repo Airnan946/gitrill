@@ -76,7 +76,7 @@ fn working_copy_stages_unstages_discards_and_commits() {
         wait_until(&mut harness, |h| {
             h.all(Role::Label)
                 .iter()
-                .any(|element| element.name() == Some("No local changes"))
+                .any(|element| element.name() == Some("Working tree clean"))
         }),
         "confirmed discard should clean the working copy"
     );
@@ -108,7 +108,7 @@ fn working_copy_stages_unstages_discards_and_commits() {
         wait_until(&mut harness, |h| {
             h.all(Role::Label)
                 .iter()
-                .any(|element| element.name() == Some("No local changes"))
+                .any(|element| element.name() == Some("Working tree clean"))
         }),
         "commit should refresh the working copy to clean"
     );
@@ -818,4 +818,64 @@ fn hover_actions_target_the_pointed_hunk_without_opening_tools() {
         std::fs::read_to_string(&path).unwrap(),
         "first\ncontext\nend\n"
     );
+}
+
+#[test]
+fn clean_working_copy_has_one_centered_message_and_a_history_action() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("clean");
+    init_repo_with_history(&repo, "Main", "Other");
+    run_git(&repo, &["commit", "--allow-empty", "-m", "Empty commit"]);
+    for (lang, changes, clean, back, empty) in [
+        (
+            "en-US",
+            "Local Changes",
+            "Working tree clean",
+            "Back",
+            "No files changed in this commit",
+        ),
+        (
+            "zh-CN",
+            "本地更改",
+            "工作区无更改",
+            "返回",
+            "此提交未更改文件",
+        ),
+        (
+            "zh-TW",
+            "本地變更",
+            "工作區無變更",
+            "返回",
+            "此提交未變更檔案",
+        ),
+    ] {
+        cpui::i18n::set_language(lang);
+        for (width, height, scale, theme) in [
+            (900, 600, 1., gitrill_ui::light()),
+            (1280, 800, 2., gitrill_ui::dark()),
+        ] {
+            let mut h = Harness::with(
+                cpui_test::Setup::new()
+                    .size(width, height)
+                    .scale(scale)
+                    .theme(theme),
+                GitRillApp::for_test_open(repo.clone()),
+            );
+            assert!(wait_until(&mut h, |h| h
+                .find(Role::Button, "Empty commit")
+                .is_some()));
+            h.click(Role::Button, "Empty commit");
+            assert!(wait_until(&mut h, |h| h.find(Role::Label, empty).is_some()));
+            h.click(Role::Button, changes);
+            let msg = h.get(Role::Label, clean).rect();
+            let action = h.get(Role::Button, back).rect();
+            assert!(msg.y + msg.h < action.y);
+            assert!((msg.x + msg.w / 2. - action.x - action.w / 2.).abs() < 1.);
+            assert!(h.find(Role::Heading, clean).is_none());
+            h.click(Role::Button, back);
+            assert!(h.find(Role::Button, "Empty commit").is_some());
+        }
+    }
 }

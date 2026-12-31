@@ -88,47 +88,33 @@ impl HistoryPane {
                 &mut controls.events,
             );
             ui.separator();
-            ui.column()
-                .fill()
-                .justify_center()
-                .items_center()
-                .gap(10)
-                .children(|ui| {
-                    if repo.view.loading {
-                        ui.spinner();
-                    } else if matches!(repo.view.source, ViewSource::All) {
-                        ui.icon(I::FileGit)
-                            .size(28)
-                            .text_color(theme.muted_foreground);
-                        ui.heading(t!("repo-empty"));
-                        if !bare
-                            && ui
-                                .button(t!("repo-mode-working"))
-                                .icon(I::FileDiff)
-                                .aria_label(t!("nav-changes"))
-                                .ghost()
-                                .clicked()
-                        {
-                            controls.mode = RepoMode::WorkingCopy;
-                        }
-                    } else {
-                        ui.icon(I::Search)
-                            .size(28)
-                            .text_color(theme.muted_foreground);
-                        if repo.view.error.is_some() {
-                            ui.heading(t!("repo-search-failed"));
-                            self.next_page |= ui.button(t!("diff-retry")).clicked();
-                        } else {
-                            ui.heading(t!("repo-no-matches"));
-                            if let Some(method) = self.search_method {
-                                ui.text(t!(chrome::search_label(method))).muted();
-                            }
-                        }
-                        if ui.button(t!("history-filter-reset")).ghost().clicked() {
-                            self.search.clear = true;
-                        }
+            chrome::empty_panel(ui, |ui| {
+                if repo.view.loading {
+                    ui.spinner();
+                } else if matches!(repo.view.source, ViewSource::All) {
+                    chrome::empty_message(ui, I::FileGit, t!("repo-empty"));
+                    if !bare
+                        && ui
+                            .button(t!("repo-mode-working"))
+                            .icon(I::FileDiff)
+                            .aria_label(t!("nav-changes"))
+                            .ghost()
+                            .clicked()
+                    {
+                        controls.mode = RepoMode::WorkingCopy;
                     }
-                });
+                } else {
+                    if repo.view.error.is_some() {
+                        chrome::empty_message(ui, I::Search, t!("repo-search-failed"));
+                        self.next_page |= ui.button(t!("diff-retry")).clicked();
+                    } else {
+                        chrome::empty_message(ui, I::Search, t!("repo-no-matches"));
+                    }
+                    if ui.button(t!("history-filter-reset")).ghost().clicked() {
+                        self.search.clear = true;
+                    }
+                }
+            });
         } else if controls.mode == RepoMode::History {
             ui.resizable(detail_height)
                 .vertical()
@@ -194,7 +180,7 @@ impl HistoryPane {
                                                     self.next_page |= !repo.view.loading;
                                                 } else {
                                                     ui.text(if commits.is_empty() {
-                                                        t!("repo-list-empty")
+                                                        t!("repo-empty")
                                                     } else {
                                                         t!("history-end")
                                                     })

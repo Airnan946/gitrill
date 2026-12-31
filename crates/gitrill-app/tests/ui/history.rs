@@ -206,8 +206,8 @@ fn failed_history_search_removes_stale_actions_and_offers_retry_after_no_hits() 
         assert!(wait_until(&mut h, |h| h
             .find(Role::Button, "Retry")
             .is_some()));
-        assert!(h.find(Role::Heading, "History search failed").is_some());
-        assert!(h.find(Role::Heading, "No matching commits").is_none());
+        assert!(h.find(Role::Label, "History search failed").is_some());
+        assert!(h.find(Role::Label, "No matching commits").is_none());
         assert!(h.find(Role::Button, "Main only").is_none());
         assert!(h.find(Role::Button, "A main.txt").is_none());
         h.click(Role::Button, "Retry");
@@ -216,7 +216,7 @@ fn failed_history_search_removes_stale_actions_and_offers_retry_after_no_hits() 
             .is_some()));
         submit(&mut h, "no-hit");
         assert!(wait_until(&mut h, |h| h
-            .find(Role::Heading, "No matching commits")
+            .find(Role::Label, "No matching commits")
             .is_some()));
         assert!(h.find(Role::Button, "Retry").is_none());
     }

@@ -534,7 +534,7 @@ impl GitRillApp {
             }
         }
         if !found {
-            ui.empty(t!("settings-empty"));
+            chrome::empty(ui, I::Search, t!("settings-empty"));
         }
         let request = remove.map(|i| {
             (

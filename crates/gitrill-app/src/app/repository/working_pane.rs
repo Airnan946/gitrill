@@ -74,26 +74,18 @@ impl WorkingPane {
         controls: &mut Controls,
         width: &mut f32,
     ) {
-        let theme = ui.theme();
         if repo.snapshot.changes.is_empty() && self.amend_draft.is_none() {
-            ui.column()
-                .fill()
-                .items_center()
-                .justify_center()
-                .gap(8)
-                .children(|ui| {
-                    ui.icon(I::Check).size(28).text_color(theme.success);
-                    ui.heading(t!("nav-clean"));
-                    ui.text(t!("repo-no-changes")).muted();
-                    if ui
-                        .button(t!("repo-mode-history"))
-                        .aria_label(t!("repo-back"))
-                        .ghost()
-                        .clicked()
-                    {
-                        controls.mode = RepoMode::History;
-                    }
-                });
+            chrome::empty_panel(ui, |ui| {
+                chrome::empty_message(ui, I::Check, t!("nav-clean"));
+                if ui
+                    .button(t!("repo-mode-history"))
+                    .aria_label(t!("repo-back"))
+                    .ghost()
+                    .clicked()
+                {
+                    controls.mode = RepoMode::History;
+                }
+            });
         } else {
             ui.row()
                 .w_fill()

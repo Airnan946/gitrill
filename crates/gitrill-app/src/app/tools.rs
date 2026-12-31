@@ -99,7 +99,7 @@ impl GitRillApp {
                                     .font_semibold();
                             });
                             if count == 0 {
-                                ui.empty(t!("interactive-rebase-empty"));
+                                chrome::empty(ui, I::FileGit, t!("interactive-rebase-empty"));
                             }
                             let mut reorder = None;
                             ui.list(count).fill().row_height(42).show(|ui, n| {
@@ -586,7 +586,7 @@ impl GitRillApp {
                             .muted();
                         });
                         if snapshot.untracked.is_empty() {
-                            ui.empty(t!("maintenance-untracked-none"));
+                            chrome::empty(ui, I::Check, t!("maintenance-untracked-none"));
                         } else {
                             ui.list(snapshot.untracked.len())
                                 .fill()
@@ -766,7 +766,7 @@ impl GitRillApp {
                                 ui.text(stats.contributors.len()).text_sm().muted();
                             });
                         if stats.contributors.is_empty() {
-                            ui.empty(t!("stats-empty"));
+                            chrome::empty(ui, I::FileGit, t!("stats-empty"));
                         } else {
                             ui.list(stats.contributors.len())
                                 .fill()

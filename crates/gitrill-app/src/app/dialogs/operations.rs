@@ -220,7 +220,7 @@ impl GitRillApp {
                         .mono()
                         .text_sm();
                     if changes.is_empty() {
-                        ui.empty(t!("compare-empty"));
+                        chrome::empty(ui, I::FileDiff, t!("compare-empty"));
                     } else {
                         let mut clicked = None;
                         ui.list(changes.len())

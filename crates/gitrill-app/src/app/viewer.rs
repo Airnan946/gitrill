@@ -103,7 +103,7 @@ impl GitRillApp {
                         jump = view.history.show(ui, target, self.git_defaults());
                     }
                     Tab::Blame | Tab::Lines if view.no_lines() => {
-                        ui.empty(t!("viewer-no-lines"));
+                        chrome::empty(ui, I::FileText, t!("viewer-no-lines"));
                     }
                     Tab::Blame => {
                         jump = view.show_blame(ui, waker, self.git_defaults(), self.prefs.wrap_code)
@@ -312,7 +312,7 @@ impl Viewer {
         }
         let lines = loaded(ui, &mut self.blame)?;
         if lines.is_empty() {
-            ui.empty(t!("blame-empty"));
+            chrome::empty(ui, I::FileText, t!("blame-empty"));
             return None;
         }
         let mut jump = None;

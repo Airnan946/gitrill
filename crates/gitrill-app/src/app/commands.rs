@@ -548,7 +548,7 @@ impl GitRillApp {
             let entries = self.palette_entries(&query);
             selected = Selection::resolve(&entries, self.palette_selected, delta);
             let Some(current) = selected else {
-                ui.empty(t!("palette-empty"));
+                chrome::empty(ui, I::Search, t!("palette-empty"));
                 return;
             };
             let height = (entries.len() as f32 * PALETTE_ROW).min(320.0);
