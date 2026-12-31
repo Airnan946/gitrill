@@ -1,10 +1,11 @@
 //! Shared compact rows for local changes, commit details, stashes and comparisons.
 use super::*;
-use cpui::{Color, Font, Painter, Rect, Response};
+use cpui::{Color, Font, Metrics, Painter, Rect, Response};
 use gitrill_model::commit::FileStats;
 use inspector::Read;
 
 pub(super) const HEIGHT: f32 = 24.;
+const MARK_FONT: Font = Font::ui(10.).bold();
 
 #[derive(Default)]
 pub(crate) struct LocalStats(Read<[FileStats; 2]>);
@@ -52,7 +53,7 @@ impl LocalStats {
     }
 }
 
-fn glyph(p: &mut Painter<'_>, x: f32, name: &str, state: ChangeState) {
+fn glyph(p: &mut Painter<'_>, x: f32, metrics: Metrics, name: &str, state: ChangeState) {
     let t = *p.theme();
     let icon = Rect::new(x, 4., 16., 16.);
     if state == ChangeState::Conflicted {
@@ -74,10 +75,12 @@ fn glyph(p: &mut Painter<'_>, x: f32, name: &str, state: ChangeState) {
             return;
         }
     };
-    let font = Font::ui(10.).bold();
+    // CPUI centers capitals in the line box. Include the descending y in Py.
+    let tail = if mark == "Py" { metrics.descent } else { 0. };
+    let mark_y = (HEIGHT - metrics.ascent - metrics.descent - tail) * 0.5;
     p.text(
-        font,
-        (x + (16. - p.measure(font, mark)) / 2., 5.),
+        MARK_FONT,
+        (x + (icon.w - p.measure(MARK_FONT, mark)) / 2., mark_y),
         mark,
         Color::hex(if t.is_dark() { dark } else { light }),
     );
@@ -129,6 +132,7 @@ pub(super) struct FileRow<'a> {
 impl FileRow<'_> {
     pub(super) fn show(&self, ui: &mut Ui<'_>, label: &str, actions: bool) -> (Response, bool) {
         let pointer = ui.input().pointer;
+        let mark_metrics = ui.font_system().metrics(MARK_FONT);
         let name_y = crate::history::center_text(ui, Font::ui(13.), HEIGHT);
         let small_y = crate::history::center_text(ui, Font::ui(12.), HEIGHT);
         let mut hover = false;
@@ -170,7 +174,7 @@ impl FileRow<'_> {
                 let x = self
                     .depth
                     .map_or(5., |depth| 18. + depth.min(8) as f32 * 14.);
-                glyph(p, x, name, self.state);
+                glyph(p, x, mark_metrics, name, self.state);
                 let x = x + 21.;
                 let small = Font::ui(12.);
                 let mut right = w - 6.;
@@ -289,4 +293,57 @@ fn action(ui: &mut Ui<'_>, label: &str, hint: &str, icon: I, visible: bool, busy
         });
     ui.tooltip(&r, hint);
     !busy && sidebar::activated(ui, &r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cpui_test::{Harness, Setup};
+
+    struct Sample(&'static str);
+
+    impl App for Sample {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            FileRow {
+                path: self.0,
+                state: ChangeState::Modified,
+                depth: None,
+                active: true,
+                counts: None,
+            }
+            .show(ui, self.0, false);
+        }
+    }
+
+    #[test]
+    fn file_marks_are_centered_at_each_scale() {
+        for (scale, theme) in [
+            (1., gitrill_ui::light()),
+            (1.5, gitrill_ui::dark()),
+            (2., gitrill_ui::light()),
+        ] {
+            for path in ["src/app.rs", "src/main.ts", "src/app.py"] {
+                let setup = Setup::new().size(160, HEIGHT).scale(scale).theme(theme);
+                let mut h = Harness::with(setup, Sample(path));
+                h.settle();
+                let image = h.snapshot();
+                // Skip the rounded selection corners and stop before the file name.
+                let start = (7. * scale) as usize;
+                let end = (23. * scale) as usize;
+                let mut rows = image
+                    .pixels
+                    .chunks_exact(image.width as usize)
+                    .enumerate()
+                    .filter(|(_, row)| row[start..end].iter().any(|&pixel| pixel != row[end]))
+                    .map(|(y, _)| y);
+                let top = rows.next().expect("missing file mark");
+                let bottom = image.height as usize - 1 - rows.next_back().unwrap();
+                // Allow one physical pixel of rounding at either edge.
+                assert!(
+                    top.abs_diff(bottom) <= 2,
+                    "{path} at {scale}x: {top} / {bottom}"
+                );
+            }
+        }
+    }
 }
