@@ -17,6 +17,8 @@ trap 'rm -rf "$tmp"' EXIT
 tar xzf "$base.tar.gz" -C "$tmp"
 [[ $(dpkg-deb -f "$base.deb" Architecture) = "$deb" ]]
 [[ $(rpm -qp --qf '%{ARCH}' "$base.rpm") = "$arch" ]]
+dpkg-deb -f "$base.deb" Depends | grep -F "libwayland-client0"
+rpm -qpR "$base.rpm" | grep -Fx "libwayland-client.so.0()(64bit)"
 dpkg-deb -x "$base.deb" "$tmp/deb"
 mkdir "$tmp/rpm"
 (cd "$tmp/rpm" && rpm2cpio "$base.rpm" | cpio -idm --quiet)

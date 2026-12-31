@@ -5,6 +5,7 @@ Summary: Desktop Git client
 License: Apache-2.0
 URL: https://github.com/Airnan946/gitrill
 Requires: git >= 2.25.1, fontconfig, libxkbcommon-x11, libX11-xcb, libXcursor, libXi, libXrandr
+Requires: libwayland-client.so.0()(64bit)
 
 %description
 GitRill is a desktop Git client for browsing history, staging changes and managing branches.

@@ -55,11 +55,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm cpio squashfs-tools desktop-file-utils libfontconfig1-dev zlib1g-dev
+          sudo apt-get install -y weston rpm cpio squashfs-tools desktop-file-utils libfontconfig1-dev zlib1g-dev
           scripts/package-linux.sh
           scripts/verify-linux.sh "$ARCH"
           sudo apt-get install -y ./target/package/*.deb
           /usr/bin/gitrill --version
+          scripts/smoke-wayland.sh /usr/bin/gitrill
           sudo apt-get remove -y gitrill
       - name: Validate package set
         shell: bash

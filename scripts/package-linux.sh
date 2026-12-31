@@ -48,7 +48,7 @@ Architecture: $deb
 Maintainer: GitRill contributors <Airnan946@users.noreply.github.com>
 Section: devel
 Priority: optional
-Depends: git (>= 2.25.1), libc6 (>= ${glibc#GLIBC_}), libgcc-s1, libfontconfig1, libxkbcommon-x11-0, libx11-xcb1, libxcursor1, libxi6, libxrandr2
+Depends: git (>= 2.25.1), libc6 (>= ${glibc#GLIBC_}), libgcc-s1, libfontconfig1, libwayland-client0, libxkbcommon-x11-0, libx11-xcb1, libxcursor1, libxi6, libxrandr2
 Description: Desktop Git client for history, staging and branch management
 CONTROL
 dpkg-deb --root-owner-group --build "$tmp/deb" "$tmp/$name.deb"
