@@ -1,0 +1,139 @@
+name: Desktop regression
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    env:
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: user.name
+      GIT_CONFIG_VALUE_0: Desktop Test
+      GIT_CONFIG_KEY_1: user.email
+      GIT_CONFIG_VALUE_1: desktop@example.org
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xdotool libx11-dev xvfb xauth weston fonts-noto-cjk libfontconfig1-dev libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2
+      - name: Check and test
+        run: |
+          rustup show
+          git --version
+          export GITRILL_CONFIG_DIR="$RUNNER_TEMP/preferences"
+          export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/test.gitconfig"
+          git config --global core.autocrlf false
+          cargo fmt --all -- --check
+          cargo clippy --workspace --locked --all-targets -- -D warnings
+          cargo build --workspace --locked
+          cargo test --workspace --locked --no-fail-fast
+      - name: Verify licenses and package checks
+        env:
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+        run: |
+          "$PYTHON" -B scripts/licenses.py --check
+          "$PYTHON" -B scripts/test_package.py -v
+      - name: Test macOS process counters and trace aggregation
+        if: runner.os == 'macOS'
+        run: python3 -B scripts/test_soak_macos.py -v
+      - name: Linux X11 drag and drop (debug)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a bash scripts/smoke-linux.sh
+      - name: Linux release package and Wayland launch
+        if: runner.os == 'Linux'
+        run: |
+          scripts/package-linux.sh
+          (cd target/package && sha256sum --check -- *.tar.gz.sha256)
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          tar xzf target/package/*.tar.gz -C "$RUNNER_TEMP/unpacked"
+          scripts/smoke-wayland.sh "$RUNNER_TEMP"/unpacked/*/bin/gitrill
+      - name: Windows installation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP '桌面 smoke'
+          New-Item -ItemType Directory -Path $folder | Out-Null
+          cargo build --locked --release -p gitrill-app --bin gitrill
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release build failed' }
+          $archive = python -B scripts/package.py windows target/release/gitrill.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
+          $expected = (Get-Content "$archive.sha256" -Raw).Split(' ')[0]
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $expected) {
+            throw 'Windows archive checksum mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $folder
+          $binary = Join-Path $folder gitrill.exe
+          $info = (Get-Item $binary).VersionInfo
+          if ($info.ProductName -cne 'GitRill' -or $info.OriginalFilename -cne 'gitrill.exe') {
+            throw 'Windows product metadata mismatch'
+          }
+          $env:GITRILL_CONFIG_DIR = Join-Path $folder prefs
+          $repo = Join-Path $folder '仓库 sample'
+          git init -q $repo
+          $proc = Start-Process $binary -ArgumentList ('"' + $repo + '"') -PassThru
+          try {
+            for ($i=0; $i -lt 30; $i++) {
+              Start-Sleep 1
+              $proc.Refresh()
+              if ($proc.HasExited) { throw "Exited before opening with code $($proc.ExitCode)" }
+              if (!$proc.MainWindowHandle -or !$proc.Responding) { continue }
+              $file = Join-Path $env:GITRILL_CONFIG_DIR preferences.json
+              if ((Test-Path $file) -and ((Get-Content $file -Raw) -match '仓库 sample')) { break }
+            }
+            if ($i -eq 30) { throw 'Repository failed to open' }
+          } finally { if (!$proc.HasExited) { Stop-Process -Id $proc.Id } }
+      - name: macOS packaging
+        if: runner.os == 'macOS'
+        run: |
+          scripts/package-macos.sh
+          python3 scripts/smoke-macos.py
+
+  minimum:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Rust 1.89.0 and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev zlib1g-dev
+          rustup toolchain install 1.89.0 --profile minimal --no-self-update
+          echo 'RUSTUP_TOOLCHAIN=1.89.0' >> "$GITHUB_ENV"
+      - name: Check all workspace targets on the minimum Rust
+        run: |
+          rustc --version
+          cargo check --workspace --locked --all-targets
+      - name: Test Git operations and callbacks with Git 2.25.1
+        run: scripts/check-minimum-git.sh
+
+  performance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record desktop performance sample
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev fonts-noto-cjk
+          export GITRILL_CONFIG_DIR="$RUNNER_TEMP/preferences"
+          cargo test --locked -p gitrill-app --test performance -- --ignored --nocapture \
+            | tee "$RUNNER_TEMP/performance.log"
+          {
+            echo '### Desktop performance sample'
+            echo '```text'
+            rustc --version
+            git --version
+            cat "$RUNNER_TEMP/performance.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

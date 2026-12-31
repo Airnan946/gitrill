@@ -1,0 +1,685 @@
+use super::*;
+
+#[test]
+fn working_copy_stages_unstages_discards_and_commits() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    std::fs::write(repo.join("file.txt"), "one\n").unwrap();
+    run_git(&repo, &["add", "file.txt"]);
+    run_git(&repo, &["commit", "-m", "Initial commit"]);
+    std::fs::write(repo.join("file.txt"), "one\ntwo\n").unwrap();
+
+    let mut harness = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "Refresh").is_some()
+                && h.find(Role::Button, "Initial commit").is_some()
+        }),
+        "repository history should load"
+    );
+
+    harness.click(Role::Button, "Local Changes");
+    harness.click(Role::Button, "Hunk and line tools");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "Stage File").is_some()
+                && h.find(Role::Button, "Stage Hunk").is_some()
+        }),
+        "working copy should select the change and load its diff"
+    );
+    harness.hover(Role::Button, "M file.txt");
+    harness.settle();
+    let row = harness.get(Role::Button, "M file.txt").rect();
+    assert_eq!(row.h, 24.);
+    let discard = harness.get(Role::Button, "Discard File file.txt").rect();
+    let stage = harness.get(Role::Button, "Stage File file.txt").rect();
+    assert!(discard.x + discard.w <= stage.x && stage.x + stage.w <= row.x + row.w);
+    harness.click(Role::Button, "Stage File file.txt");
+    assert!(
+        wait_until(&mut harness, |h| h
+            .find(Role::Button, "Unstage File")
+            .is_some()),
+        "file should reload as staged"
+    );
+    assert_eq!(git_stdout(&repo, &["show", ":file.txt"]), "one\ntwo\n");
+
+    harness.click(Role::Button, "Unstage File");
+    assert!(
+        wait_until(&mut harness, |h| h
+            .find(Role::Button, "Stage File")
+            .is_some()),
+        "file should unstage back to the working tree"
+    );
+
+    harness.click(Role::Button, "Discard File");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Dialog, "Discard changes?").is_some()
+                && h.find(Role::Button, "Discard").is_some()
+        }),
+        "discarding should ask for confirmation"
+    );
+    harness.click(Role::Button, "Discard");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.all(Role::Label)
+                .iter()
+                .any(|element| element.name() == Some("No local changes"))
+        }),
+        "confirmed discard should clean the working copy"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("file.txt")).unwrap(),
+        "one\n"
+    );
+
+    std::fs::write(repo.join("file.txt"), "one\nthree\n").unwrap();
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "Stage File").is_some()
+                && h.find(Role::Button, "Stage Hunk").is_some()
+        }),
+        "watcher should refresh the modified file and its diff"
+    );
+    harness.click(Role::Button, "Stage File");
+    assert!(
+        wait_until(&mut harness, |h| h
+            .find(Role::Button, "Unstage File")
+            .is_some()),
+        "second change should stage"
+    );
+    harness.click(Role::TextInput, "Commit message");
+    harness.type_text("Second commit");
+    harness.frame();
+    harness.click(Role::Button, "Commit");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.all(Role::Label)
+                .iter()
+                .any(|element| element.name() == Some("No local changes"))
+        }),
+        "commit should refresh the working copy to clean"
+    );
+    assert_eq!(
+        git_stdout(&repo, &["log", "-1", "--format=%s"]).trim(),
+        "Second commit"
+    );
+
+    harness.click(Role::Button, "History");
+    assert!(
+        wait_until(&mut harness, |h| h
+            .find(Role::Button, "Second commit")
+            .is_some()),
+        "history should include the new commit after switching modes"
+    );
+}
+
+#[test]
+fn working_copy_jumps_to_line_in_diff() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    let original: String = (1..=100).map(|line| format!("line {line}\n")).collect();
+    std::fs::write(repo.join("big.rs"), original).unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Base"]);
+    let modified: String = (1..=100)
+        .map(|line| {
+            if line == 90 {
+                format!("unique marker line\nline {line}\n")
+            } else {
+                format!("line {line}\n")
+            }
+        })
+        .collect();
+    std::fs::write(repo.join("big.rs"), modified).unwrap();
+
+    let mut harness = Harness::new(GitRillApp::for_test_open(repo));
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "Refresh").is_some() && h.find(Role::Button, "Base").is_some()
+        }),
+        "repository should load"
+    );
+    harness.click(Role::Button, "Local Changes");
+    harness.click(Role::Button, "Hunk and line tools");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "Stage Hunk").is_some()
+                && h.find(Role::Button, "Go to Line…").is_some()
+        }),
+        "working copy diff should load"
+    );
+    assert!(
+        !harness
+            .all(Role::Label)
+            .iter()
+            .any(|label| label.name() == Some("unique marker line")),
+        "far diff row should start outside the viewport"
+    );
+    harness.click(Role::Button, "Go to Line…");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Dialog, "Go to Line").is_some()
+        }),
+        "goto dialog should open"
+    );
+    harness.click(Role::TextInput, "Line Number");
+    harness.type_text("90");
+    harness.frame();
+    harness.click(Role::Button, "Go");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.all(Role::Label)
+                .iter()
+                .any(|label| label.name() == Some("unique marker line"))
+        }),
+        "jump should scroll the target diff row into view"
+    );
+}
+
+#[test]
+fn working_copy_stages_a_selected_hunk() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    std::fs::write(repo.join("file.txt"), "a\nb\nc\n").unwrap();
+    run_git(&repo, &["add", "file.txt"]);
+    run_git(&repo, &["commit", "-m", "Initial commit"]);
+    std::fs::write(repo.join("file.txt"), "A\nb\nc\nd\n").unwrap();
+
+    let mut harness = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "Refresh").is_some()
+                && h.find(Role::Button, "Initial commit").is_some()
+        }),
+        "repository should load"
+    );
+    harness.click(Role::Button, "Local Changes");
+    harness.click(Role::Button, "Hunk and line tools");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Label, "Hunk: 1/2").is_some()
+                && h.find(Role::Button, "Stage Hunk").is_some()
+                && h.find(Role::Button, "Split").is_some()
+        }),
+        "two change blocks should load in the unstaged diff"
+    );
+    harness.click(Role::Button, "Split");
+    harness.click(Role::Button, "Unified");
+    harness.frame();
+    harness.click(Role::Button, "Stage Hunk");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Label, "Hunk: 1/1").is_some()
+                && git_stdout(&repo, &["show", ":file.txt"]) == "A\nb\nc\n"
+        }),
+        "only the first hunk should be staged, leaving the second unstaged"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("file.txt")).unwrap(),
+        "A\nb\nc\nd\n"
+    );
+}
+
+#[test]
+fn working_copy_context_menu_acts_on_selected_change() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    std::fs::write(repo.join("file.txt"), "a\n").unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Initial commit"]);
+    std::fs::write(repo.join("file.txt"), "b\n").unwrap();
+
+    let mut harness = Harness::new(GitRillApp::for_test_open(repo));
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "Refresh").is_some()
+                && h.find(Role::Button, "Initial commit").is_some()
+        }),
+        "repository should load"
+    );
+    harness.click(Role::Button, "Local Changes");
+    harness.click(Role::Button, "Hunk and line tools");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "M file.txt").is_some()
+                && h.find(Role::Button, "Stage Hunk").is_some()
+        }),
+        "working copy diff should load"
+    );
+    let row = harness.get(Role::Button, "M file.txt").center();
+    harness.secondary_click_at(row);
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::MenuItem, "Stage File").is_some()
+        }),
+        "context menu should offer stage file"
+    );
+    harness.click(Role::MenuItem, "Stage File");
+    assert!(
+        wait_until(&mut harness, |h| h
+            .find(Role::Button, "Unstage File")
+            .is_some()),
+        "context menu stage should stage the selected file"
+    );
+
+    let row = harness.get(Role::Button, "M file.txt").center();
+    harness.secondary_click_at(row);
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::MenuItem, "Copy Path").is_some()
+        }),
+        "context menu should offer copy path"
+    );
+    harness.click(Role::MenuItem, "Copy Path");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.all(Role::Label)
+                .iter()
+                .any(|label| label.name() == Some("Copied"))
+        }),
+        "copy path should show the copied toast"
+    );
+}
+
+#[test]
+fn working_copy_switches_changes_list_and_tree() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::write(repo.join("src/app.txt"), "a\n").unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Initial commit"]);
+    std::fs::write(repo.join("src/app.txt"), "A\n").unwrap();
+
+    let mut harness = Harness::new(GitRillApp::for_test_open(repo));
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "Refresh").is_some()
+                && h.find(Role::Button, "Initial commit").is_some()
+        }),
+        "repository should load"
+    );
+    harness.click(Role::Button, "Local Changes");
+    harness.click(Role::Button, "Hunk and line tools");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "M src/app.txt").is_some()
+                && h.find(Role::Button, "Tree").is_some()
+                && h.find(Role::Button, "Stage Hunk").is_some()
+        }),
+        "list mode should show the full change path"
+    );
+    harness.click(Role::Button, "Tree");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "▾ src (1)").is_some()
+                && h.find(Role::Button, "M app.txt").is_some()
+        }),
+        "tree mode should group changes under their directory"
+    );
+    harness.click(Role::Button, "▾ src (1)");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "▸ src (1)").is_some()
+                && h.find(Role::Button, "M app.txt").is_none()
+        }),
+        "collapsing a directory should hide its files"
+    );
+    harness.click(Role::Button, "▸ src (1)");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "M app.txt").is_some()
+        }),
+        "expanding a directory should restore its files"
+    );
+    harness.click(Role::Button, "List");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "M src/app.txt").is_some()
+        }),
+        "list mode should restore full paths"
+    );
+}
+
+#[test]
+fn working_copy_prefills_commit_template() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    std::fs::write(repo.join("template.txt"), "Template subject\n").unwrap();
+    std::fs::write(repo.join("file.txt"), "one\n").unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Initial commit"]);
+    run_git(&repo, &["config", "commit.template", "template.txt"]);
+    std::fs::write(repo.join("file.txt"), "two\n").unwrap();
+
+    let mut harness = Harness::new(GitRillApp::for_test_open(repo));
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::Button, "Refresh").is_some()
+                && h.find(Role::Button, "Initial commit").is_some()
+        }),
+        "repository should load"
+    );
+    harness.click(Role::Button, "Local Changes");
+    assert!(
+        wait_until(&mut harness, |h| {
+            h.find(Role::TextInput, "Commit message").is_some()
+        }),
+        "commit panel should appear"
+    );
+    assert_eq!(
+        harness.get(Role::TextInput, "Commit message").node.value(),
+        Some("Template subject")
+    );
+}
+
+#[test]
+fn stage_and_unstage_all_in_partial_working_copy() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_with_history(&repo, "Main work", "Topic work");
+    std::fs::write(repo.join("base.txt"), "staged\n").unwrap();
+    run_git(&repo, &["add", "base.txt"]);
+    std::fs::write(repo.join("base.txt"), "unstaged\n").unwrap();
+    std::fs::write(repo.join("new.txt"), "new\n").unwrap();
+    let mut h = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Local Changes")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| h
+        .all(Role::Button)
+        .iter()
+        .filter(|e| e.name() == Some("M base.txt"))
+        .count()
+        == 2));
+    h.click(Role::Button, "Stage All");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "A new.txt")
+        .is_some()));
+    assert_eq!(git_stdout(&repo, &["show", ":base.txt"]), "unstaged\n");
+    h.click(Role::Button, "Unstage All");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "U new.txt")
+        .is_some()));
+    assert!(git_stdout(&repo, &["diff", "--cached", "--name-only"]).is_empty());
+}
+
+#[test]
+fn p1_drag_stage_and_unstage_only_the_dragged_path() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_with_history(&repo, "Target", "Topic");
+    for f in ["literal[1].txt", "literal1.txt"] {
+        std::fs::write(repo.join(f), f).unwrap();
+    }
+    let mut h = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Local Changes")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "U literal[1].txt")
+        .is_some()));
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Label, "Loading diff…")
+        .is_none()));
+    let from = h.get(Role::Button, "U literal[1].txt").center();
+    let to = h.get(Role::Button, "Staged").center();
+    h.drag_at(from, to);
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "A literal[1].txt")
+        .is_some()));
+    assert_eq!(
+        git_stdout(&repo, &["diff", "--cached", "--name-only"]),
+        "literal[1].txt\n"
+    );
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Label, "Loading diff…")
+        .is_none()));
+    let from = h.get(Role::Button, "A literal[1].txt").center();
+    let to = h.get(Role::Button, "Unstaged").center();
+    h.drag_at(from, to);
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "U literal[1].txt")
+        .is_some()));
+    assert!(git_stdout(&repo, &["diff", "--cached", "--name-only"]).is_empty());
+}
+
+#[test]
+fn p1_range_toggle_filter_and_rename_are_scoped_to_selection() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    for file in ["a.txt", "b.txt", "c.md", "d.md", "old"] {
+        std::fs::write(repo.join(file), file).unwrap();
+    }
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Base"]);
+    run_git(&repo, &["mv", "old", "new"]);
+    std::fs::write(repo.join("a.txt"), "in index").unwrap();
+    run_git(&repo, &["add", "a.txt"]);
+    for file in ["a.txt", "b.txt", "c.md", "d.md"] {
+        std::fs::write(repo.join(file), "in tree").unwrap();
+    }
+    let mut h = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    h.resize(1280, 900);
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Local Changes")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "R new")
+        .is_some()));
+    h.click(Role::Button, "M b.txt");
+    h.ctx.input.shift = true;
+    h.click(Role::Button, "M d.md");
+    h.ctx.input.shift = false;
+    h.frame();
+    assert!(h.find(Role::Button, "Stage selected (3)").is_some());
+    h.ctx.input.command = true;
+    h.click(Role::Button, "M c.md");
+    h.ctx.input.command = false;
+    h.frame();
+    assert!(h.find(Role::Button, "Stage selected (2)").is_some());
+    h.click(Role::TextInput, "Filter changed files…");
+    h.type_text(".txt");
+    h.click(Role::Button, "Stage selected (1)");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Unstage File b.txt")
+        .is_some()));
+    assert_eq!(git_stdout(&repo, &["show", ":a.txt"]), "in index");
+    assert_eq!(git_stdout(&repo, &["show", ":b.txt"]), "in tree");
+    assert_eq!(git_stdout(&repo, &["show", ":d.md"]), "d.md");
+    h.click(Role::TextInput, "Filter changed files…");
+    h.shortcut(Shortcut::command('a'));
+    h.key(cpui::Key::Backspace);
+    h.click(Role::Button, "Unstage File new");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "U new")
+        .is_some()));
+    assert_eq!(
+        git_stdout(&repo, &["diff", "--cached", "--name-only"]),
+        "a.txt\nb.txt\n"
+    );
+}
+
+#[test]
+fn confirmed_discard_preserves_edits_made_while_dialog_was_open() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    let file = repo.join("file.txt");
+    std::fs::write(&file, "base").unwrap();
+    run_git(&repo, &["add", "file.txt"]);
+    run_git(&repo, &["commit", "-m", "Initial commit"]);
+    std::fs::write(&file, "edit").unwrap();
+    let mut h = Harness::new(GitRillApp::for_test_open(repo));
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Initial commit")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Discard File")
+        .is_some()));
+    h.click(Role::Button, "Discard File");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Discard")
+        .is_some()));
+    std::fs::write(&file, "keep").unwrap();
+    h.click(Role::Button, "Discard");
+    assert!(wait_until(&mut h, |h| h.all(Role::Label).iter().any(
+        |label| label
+            .name()
+            .is_some_and(|s| s.contains("Refresh and review"))
+    )));
+    assert_eq!(std::fs::read(file).unwrap(), b"keep");
+}
+
+#[test]
+fn working_copy_reloads_hidden_diff_and_rejects_stale_hunk() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    let file = repo.join("file.txt");
+    std::fs::write(&file, "base\n").unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "base commit"]);
+    std::fs::write(&file, "old edit\n").unwrap();
+    let mut h = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "base commit")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    h.click(Role::Button, "Hunk and line tools");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Stage Hunk")
+        .is_some()));
+    h.click(Role::Button, "History");
+    std::fs::write(&file, "fresh edit\n").unwrap();
+    run_git(&repo, &["commit", "--allow-empty", "-m", "new snapshot"]);
+    h.click(Role::Button, "Refresh");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "new snapshot")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| h
+        .all(Role::Label)
+        .iter()
+        .any(|l| l.name() == Some("fresh edit"))
+        && h.find(Role::Button, "Stage Hunk").is_some()));
+    std::fs::write(&file, "later edit\n").unwrap();
+    h.click(Role::Button, "Stage Hunk");
+    assert!(wait_until(&mut h, |h| h.all(Role::Label).iter().any(|l| l
+        .name()
+        .is_some_and(|s| s.contains("select lines again")))));
+    assert_eq!(git_stdout(&repo, &["show", ":file.txt"]), "base\n");
+    assert_eq!(std::fs::read(file).unwrap(), b"later edit\n");
+}
+
+#[test]
+fn filter_invalidates_preview_and_scopes_writes() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path();
+    init_repo_for_working_copy(repo);
+    for f in ["a.txt", "b.txt"] {
+        std::fs::write(repo.join(f), "base").unwrap();
+    }
+    run_git(repo, &["add", "."]);
+    run_git(repo, &["commit", "-m", "base"]);
+    let head = git_stdout(repo, &["rev-parse", "HEAD"]);
+    for f in ["a.txt", "b.txt"] {
+        std::fs::write(repo.join(f), "changed").unwrap();
+    }
+    let mut h = Harness::new(GitRillApp::for_test_open(repo.to_path_buf()));
+    h.resize(900, 600);
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Local Changes")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "M a.txt")
+        .is_some()));
+    h.click(Role::Button, "M a.txt");
+    h.click(Role::TextInput, "Filter changed files…");
+    h.type_text("b.txt");
+    h.settle();
+    assert!(has_label(&mut h, "1 / 2"));
+    for button in ["Stage File", "Discard File", "Stage Hunk"] {
+        assert!(h.find(Role::Button, button).is_none());
+    }
+    h.type_text("-none");
+    h.settle();
+    assert!(has_label(&mut h, "0 / 2"));
+    assert!(h.find(Role::Button, "Stage File").is_none());
+    h.shortcut(Shortcut::command('a'));
+    h.key(cpui::Key::Backspace);
+    h.settle();
+    assert!(h.find(Role::Button, "Stage File").is_none());
+    h.click(Role::Button, "M b.txt");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Stage File")
+        .is_some()));
+    h.click(Role::Button, "Stage File");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Unstage File b.txt")
+        .is_some()));
+    assert_eq!(
+        git_stdout(repo, &["diff", "--cached", "--name-only"]).trim(),
+        "b.txt"
+    );
+    assert_eq!(git_stdout(repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "changed"
+    );
+}

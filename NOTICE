@@ -1,0 +1,9 @@
+GitRill
+Copyright 2026 GitRill contributors
+
+GitRill's own code and assets are licensed under the Apache License, Version 2.0.
+See LICENSE-APACHE for the full license.
+
+GitRill draws on SourceGit (Copyright (c) 2026 sourcegit). Its MIT license
+and attribution are included in THIRD-PARTY-LICENSES.md. Additional third-party
+licenses and notices are included in LICENSE-THIRD-PARTY.txt.

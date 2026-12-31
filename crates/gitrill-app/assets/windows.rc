@@ -1,0 +1,23 @@
+1 ICON "assets/gitrill.ico"
+
+1 VERSIONINFO
+FILEVERSION GITRILL_VERSION_NUM
+PRODUCTVERSION GITRILL_VERSION_NUM
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileVersion", "GITRILL_VERSION_STR\0"
+            VALUE "ProductVersion", "GITRILL_VERSION_STR\0"
+            VALUE "FileDescription", "GitRill\0"
+            VALUE "ProductName", "GitRill\0"
+            VALUE "OriginalFilename", "gitrill.exe\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

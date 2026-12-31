@@ -1,0 +1,38 @@
+[package]
+name = "gitrill-app"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "gitrill"
+path = "src/main.rs"
+
+[dependencies]
+cpui.workspace = true
+cpui-desktop.workspace = true
+gitrill-git = { path = "../gitrill-git" }
+gitrill-model = { path = "../gitrill-model" }
+gitrill-state = { path = "../gitrill-state" }
+gitrill-ui = { path = "../gitrill-ui" }
+
+tempfile.workspace = true
+
+[dev-dependencies]
+cpui-test.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.2.2", features = ["NSWindow", "NSToolbar", "NSView", "NSButton", "NSControl"] }
+objc2-foundation = "0.2.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+find-msvc-tools = "0.1"

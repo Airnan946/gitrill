@@ -1,0 +1,464 @@
+//! Virtualized side-by-side diff view built on the pure `gitrill_model::diff` model.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+
+use cpui::{Align, Color, Rect, Response, Sizing, Ui};
+
+pub use gitrill_model::diff::{
+    Diff, DiffRow, DiffRowKind, SyntaxKind, SyntaxSpan, apply_selected_forward, build_diff,
+    change_blocks, change_rows, revert_selected, word_ranges,
+};
+
+use crate::text_selection::TextSelection;
+use crate::theme::diff_palette;
+
+pub const ROW_HEIGHT: f32 = 24.0;
+
+/// Shows a read-only side-by-side diff.
+pub fn show(ui: &mut Ui<'_>, diff: &Diff) -> Response {
+    let mut selection = BTreeSet::new();
+    show_selectable(ui, diff, &mut selection, false)
+}
+
+/// Shows a diff in split or unified mode.
+pub fn show_with_mode(
+    ui: &mut Ui<'_>,
+    diff: &Diff,
+    selected: &mut BTreeSet<usize>,
+    selectable: bool,
+    single_column: bool,
+) -> Response {
+    show_with_mode_highlighted(ui, diff, selected, selectable, single_column, None)
+}
+
+/// Shows a diff in split or unified mode, tinting rows in `highlighted`.
+pub fn show_with_mode_highlighted(
+    ui: &mut Ui<'_>,
+    diff: &Diff,
+    selected: &mut BTreeSet<usize>,
+    selectable: bool,
+    single_column: bool,
+    highlighted: Option<&[usize]>,
+) -> Response {
+    if single_column {
+        show_unified_highlighted(ui, diff, selected, selectable, highlighted)
+    } else {
+        show_selectable_highlighted(ui, diff, selected, selectable, highlighted)
+    }
+}
+
+/// Shows a side-by-side diff in unified (single-column) form with old/new sides stacked.
+pub fn show_unified(
+    ui: &mut Ui<'_>,
+    diff: &Diff,
+    selected: &mut BTreeSet<usize>,
+    selectable: bool,
+) -> Response {
+    show_unified_highlighted(ui, diff, selected, selectable, None)
+}
+
+/// Shows a unified diff, tinting rows in `highlighted`.
+pub fn show_unified_highlighted(
+    ui: &mut Ui<'_>,
+    diff: &Diff,
+    selected: &mut BTreeSet<usize>,
+    selectable: bool,
+    highlighted: Option<&[usize]>,
+) -> Response {
+    preview(
+        ui,
+        diff,
+        selected,
+        Options {
+            single: true,
+            selectable,
+            highlighted,
+            ..Default::default()
+        },
+    )
+}
+
+/// Shows a side-by-side diff. When `selectable` is true, changed rows get a toggle button that
+/// adds/removes their index from `selected`; the caller reads `selected` for line/hunk operations.
+pub fn show_selectable(
+    ui: &mut Ui<'_>,
+    diff: &Diff,
+    selected: &mut BTreeSet<usize>,
+    selectable: bool,
+) -> Response {
+    show_selectable_highlighted(ui, diff, selected, selectable, None)
+}
+
+/// Shows a side-by-side diff, tinting rows in `highlighted`.
+pub fn show_selectable_highlighted(
+    ui: &mut Ui<'_>,
+    diff: &Diff,
+    selected: &mut BTreeSet<usize>,
+    selectable: bool,
+    highlighted: Option<&[usize]>,
+) -> Response {
+    preview(
+        ui,
+        diff,
+        selected,
+        Options {
+            selectable,
+            highlighted,
+            ..Default::default()
+        },
+    )
+}
+
+#[derive(Default)]
+pub struct Options<'a> {
+    pub single: bool,
+    pub wrap: bool,
+    pub selectable: bool,
+    pub highlighted: Option<&'a [usize]>,
+    pub jump: Option<usize>,
+}
+
+pub fn preview(
+    ui: &mut Ui<'_>,
+    diff: &Diff,
+    selected: &mut BTreeSet<usize>,
+    options: Options<'_>,
+) -> Response {
+    let Options {
+        single,
+        wrap,
+        selectable,
+        highlighted,
+        jump,
+    } = options;
+    let count = if single {
+        diff.unified_len()
+    } else {
+        diff.rows.len()
+    };
+    let columns = if single { 1 } else { 2 };
+    let source = |n, side| {
+        if single {
+            diff.unified_row(n).expect("unified row")
+        } else {
+            (n, side == 0)
+        }
+    };
+    let text = |n, side| {
+        let (index, old) = source(n, side);
+        let row = &diff.rows[index];
+        if old {
+            row.old_text.as_deref()
+        } else {
+            row.new_text.as_deref()
+        }
+    };
+    let theme = ui.theme();
+    let palette = diff_palette(theme.is_dark());
+    let map = diff.rows.len() > 20;
+    let mut toggled = None;
+    let response = ui.column().fill().gap(0).children(|ui| {
+        let id = (diff.rows.as_ptr() as usize, columns);
+        let available =
+            ui.available_width() - if map { 14. } else { 0. } - if selectable { 25. } else { 0. };
+        // 2x6 padding, 36 line number, 10 sign, 2x6 gaps and scrollbar clearance.
+        let width = (available - (columns - 1) as f32) / columns as f32 - 78.;
+        let view = crate::code::View::new(ui, id, count, columns, width, wrap, text);
+        let mut selection = TextSelection::begin(ui, id.0, id.1, &view);
+        let layout = &view.layout;
+        let list = ui.row().fill().gap(0).children(|ui| {
+            let list = ui
+                .list(layout.len())
+                .row_height(ROW_HEIGHT)
+                .fill()
+                .row_key(|row| row)
+                .show(|ui, visual| {
+                    let n = layout.line(visual);
+                    let first = visual == layout.first(n);
+                    let index = source(n, 0).0;
+                    let row = &diff.rows[index];
+                    ui.row().fill().gap(1).children(|ui| {
+                        if selectable {
+                            if first && row.kind != DiffRowKind::Context {
+                                let toggle = if selected.contains(&index) {
+                                    ui.button("✓")
+                                        .aria_label(cpui::t!("diff-unselect-line"))
+                                        .primary()
+                                        .small()
+                                        .w(24)
+                                } else {
+                                    ui.button("□")
+                                        .aria_label(cpui::t!("diff-select-line"))
+                                        .ghost()
+                                        .small()
+                                        .w(24)
+                                };
+                                if toggle.clicked() {
+                                    toggled = Some(index);
+                                }
+                            } else {
+                                ui.row().w(24).children(|_| {});
+                            }
+                        }
+                        for column in 0..columns {
+                            let old = source(n, column).1;
+                            let (line, syntax, highlights, word) = if old {
+                                (
+                                    row.old_line,
+                                    &row.old_syntax,
+                                    &row.old_highlight,
+                                    palette.deleted_word,
+                                )
+                            } else {
+                                (
+                                    row.new_line,
+                                    &row.new_syntax,
+                                    &row.new_highlight,
+                                    palette.added_word,
+                                )
+                            };
+                            let value = text(n, column);
+                            let (sign, color, mut bg) = if value.is_none() {
+                                (
+                                    "",
+                                    theme.muted_foreground,
+                                    theme.background.mix(palette.gutter, 0.35),
+                                )
+                            } else if row.kind == DiffRowKind::Context {
+                                (
+                                    "",
+                                    theme.muted_foreground,
+                                    if single {
+                                        theme.surface
+                                    } else {
+                                        theme.background
+                                    },
+                                )
+                            } else if old {
+                                ("-", theme.danger, palette.deleted_bg)
+                            } else {
+                                ("+", theme.success, palette.added_bg)
+                            };
+                            if highlighted.is_some_and(|rows| rows.contains(&index)) {
+                                bg = bg.mix(theme.accent, 0.09);
+                            }
+                            let color = crate::theme::readable(color, bg);
+                            ui.row()
+                                .fill()
+                                .items_center()
+                                .gap(6)
+                                .px(6)
+                                .bg(bg)
+                                .children(|ui| {
+                                    let raw = if old { &row.old_text } else { &row.new_text };
+                                    let missing_ending = first
+                                        && raw
+                                            .as_ref()
+                                            .is_some_and(|line| line.ending().is_empty());
+                                    if let Some(number) = line.filter(|_| first) {
+                                        ui.text(number)
+                                            .mono()
+                                            .text_sm()
+                                            .text_color(crate::theme::readable(
+                                                theme.muted_foreground,
+                                                bg,
+                                            ))
+                                            .w(if missing_ending { 30 } else { 36 })
+                                            .text_align(Align::End);
+                                    } else {
+                                        ui.text("").w(36);
+                                    }
+                                    if missing_ending {
+                                        ui.text(format_args!("{sign}\\"))
+                                            .mono()
+                                            .text_sm()
+                                            .text_color(color)
+                                            .w(16)
+                                            .tooltip(cpui::t!("diff-no-newline"));
+                                    } else {
+                                        ui.text(if first { sign } else { "" })
+                                            .mono()
+                                            .text_color(color)
+                                            .w(10);
+                                    }
+                                    let value = value.unwrap_or("");
+                                    selection.cell(ui, visual, column, value, |ui, part, range| {
+                                        code_text(
+                                            ui,
+                                            value,
+                                            part,
+                                            syntax,
+                                            highlights,
+                                            (bg, word),
+                                            range,
+                                        );
+                                    });
+                                });
+                        }
+                    });
+                });
+            if map {
+                show_minimap(ui, diff, &list, single, layout);
+            }
+            list
+        });
+        selection.finish(ui, &list, text);
+        view.finish(ui, &list, jump.filter(|&r| r < count));
+        list
+    });
+    if let Some(index) = toggled
+        && !selected.remove(&index)
+    {
+        selected.insert(index);
+    }
+    response
+}
+
+fn show_minimap(
+    ui: &mut Ui<'_>,
+    diff: &Diff,
+    list: &Response,
+    unified: bool,
+    layout: &crate::code::Layout,
+) {
+    let total = layout.len();
+    if total == 0 {
+        return;
+    }
+    let theme = ui.theme();
+    let (first, offset) = ui.top_row(list);
+    let visible = list.rect().h / ROW_HEIGHT;
+    let map = ui
+        .canvas(Sizing::Fixed(14.), Sizing::FILL)
+        .aria_role(cpui::accesskit::Role::Button)
+        .aria_label(cpui::t!("diff-minimap"))
+        .paint(|p| {
+            let (w, h) = p.size();
+            if h <= 0. {
+                return;
+            }
+            let scale = h / total as f32;
+            let view = (visible * scale).clamp(4f32.min(h), h);
+            let top = ((first as f32 + offset / ROW_HEIGHT) * scale).clamp(0., h - view);
+            p.rect(
+                Rect::new(0., top, w, view),
+                theme.surface.mix(theme.accent, 0.19),
+            );
+            let mut last = None;
+            for &(index, display, kind) in diff.markers() {
+                let start = if unified { display } else { index };
+                let y = (layout.first(start) as f32 * scale).floor();
+                if last == Some(y) {
+                    continue;
+                }
+                last = Some(y);
+                let color = match kind {
+                    DiffRowKind::Added => theme.success,
+                    DiffRowKind::Deleted => theme.danger,
+                    _ => theme.accent,
+                };
+                let end = start
+                    + if unified && kind == DiffRowKind::Replaced {
+                        2
+                    } else {
+                        1
+                    };
+                let rows = (layout.first(end) - layout.first(start)) as f32;
+                p.rect(
+                    Rect::new(2., y, (w - 4.).max(1.), (scale * rows).max(1.).min(h - y)),
+                    color,
+                );
+            }
+            for y in [top, top + view - 1.] {
+                p.rect(Rect::new(0., y, w, 1.), theme.accent);
+            }
+        });
+    if map.clicked()
+        && let Some((_, y)) = ui.pointer()
+    {
+        let rect = map.rect();
+        let row = ((y - rect.y) / rect.h.max(1.) * total as f32 - visible / 2.).round() as usize;
+        ui.set_top_row(
+            list,
+            row.min(total.saturating_sub(visible.ceil() as usize)),
+            0.,
+        );
+    }
+}
+
+fn code_text(
+    ui: &mut Ui<'_>,
+    text: &str,
+    part: Range<usize>,
+    syntax: &[SyntaxSpan],
+    highlights: &[Range<usize>],
+    (line_bg, word_bg): (Color, Color),
+
+    selected: Range<usize>,
+) {
+    let dark = ui.theme().is_dark();
+    if (syntax.is_empty() && highlights.is_empty() && selected.is_empty()) || text.is_empty() {
+        ui.text(&text[part]).mono().w_fill();
+        return;
+    }
+    let syntax = &syntax[syntax.partition_point(|s| s.range.end <= part.start)..];
+    let syntax = &syntax[..syntax.partition_point(|s| s.range.start < part.end)];
+    let highlights = &highlights[highlights.partition_point(|s| s.end <= part.start)..];
+    let highlights = &highlights[..highlights.partition_point(|s| s.start < part.end)];
+    let mut boundaries = Vec::with_capacity(syntax.len() * 2 + highlights.len() * 2 + 2);
+    if !selected.is_empty() {
+        boundaries.extend([selected.start, selected.end]);
+    }
+    let theme = ui.theme();
+    let selection_bg = line_bg.mix(theme.selection, theme.selection.a).alpha(1.);
+    boundaries.push(part.start);
+    boundaries.push(part.end);
+    for span in syntax {
+        let start = span.range.start.max(part.start);
+        let end = span.range.end.min(part.end);
+        if start < end {
+            boundaries.push(start);
+            boundaries.push(end);
+        }
+    }
+    for range in highlights {
+        let start = range.start.max(part.start);
+        let end = range.end.min(part.end);
+        if start < end {
+            boundaries.push(start);
+            boundaries.push(end);
+        }
+    }
+    boundaries.sort_unstable();
+    boundaries.dedup();
+    ui.rich_text::<()>(|runs| {
+        for pair in boundaries.windows(2) {
+            let start = pair[0];
+            let end = pair[1];
+            if start >= end || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+                continue;
+            }
+            let fg = syntax
+                .iter()
+                .find(|span| span.range.start <= start && span.range.end >= end)
+                .and_then(|s| crate::syntax::color(s.kind, dark))
+                .unwrap_or(theme.foreground);
+            let fill = if selected.contains(&start) {
+                Some(selection_bg)
+            } else if highlights.iter().any(|r| r.start <= start && r.end >= end) {
+                Some(word_bg)
+            } else {
+                None
+            };
+            let run = runs
+                .text(&text[start..end])
+                .mono()
+                .text_color(crate::theme::readable(fg, fill.unwrap_or(line_bg)));
+            if let Some(bg) = fill {
+                run.bg(bg);
+            }
+        }
+    })
+    .w_fill();
+}
