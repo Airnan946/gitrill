@@ -125,6 +125,23 @@ pub fn preview(
     selected: &mut BTreeSet<usize>,
     options: Options<'_>,
 ) -> Response {
+    preview_with_hunks(ui, diff, selected, options, &[]).0
+}
+
+/// Index in the supplied change blocks and the first visible row of that block.
+pub struct HoveredHunk {
+    pub index: usize,
+    pub anchor: Rect,
+}
+
+pub fn preview_with_hunks(
+    ui: &mut Ui<'_>,
+    diff: &Diff,
+    selected: &mut BTreeSet<usize>,
+    options: Options<'_>,
+    blocks: &[Vec<usize>],
+) -> (Response, Option<HoveredHunk>) {
+    let mut hover = None;
     let Options {
         single,
         wrap,
@@ -303,6 +320,28 @@ pub fn preview(
             }
             list
         });
+        if !blocks.is_empty()
+            && let Some((x, y)) = ui.input().pointer
+        {
+            let rect = list.rect();
+            if x >= rect.x && x < rect.x + rect.w - 8. && y >= rect.y && y < rect.y + rect.h {
+                let (top, offset) = ui.top_row(&list);
+                let visual = top + ((y - rect.y + offset) / ROW_HEIGHT).floor() as usize;
+                if visual < layout.len() {
+                    let row = source(layout.line(visual), 0).0;
+                    if let Some(index) = block_at(blocks, row)
+                        && let Some(line) = block_start(diff, blocks[index][0], single)
+                    {
+                        let dy =
+                            layout.first(line).saturating_sub(top) as f32 * ROW_HEIGHT - offset;
+                        let anchor = Rect::new(rect.x, rect.y + dy.max(0.), rect.w, ROW_HEIGHT);
+                        if dy + ROW_HEIGHT <= rect.h {
+                            hover = Some(HoveredHunk { index, anchor });
+                        }
+                    }
+                }
+            }
+        }
         selection.finish(ui, &list, text);
         view.finish(ui, &list, jump.filter(|&r| r < count));
         list
@@ -312,7 +351,21 @@ pub fn preview(
     {
         selected.insert(index);
     }
-    response
+    (response, hover)
+}
+
+fn block_start(diff: &Diff, start: usize, single: bool) -> Option<usize> {
+    if !single {
+        return Some(start);
+    }
+    let markers = diff.markers();
+    let i = markers.binary_search_by_key(&start, |m| m.0).ok()?;
+    Some(markers[i].1)
+}
+
+fn block_at(blocks: &[Vec<usize>], row: usize) -> Option<usize> {
+    let index = blocks.partition_point(|b| b.last().is_none_or(|&end| end < row));
+    (blocks.get(index)?.first()? <= &row).then_some(index)
 }
 
 fn show_minimap(
@@ -461,4 +514,15 @@ fn code_text(
         }
     })
     .w_fill();
+}
+
+#[test]
+fn hover_maps_only_changed_rows_to_their_block() {
+    let blocks = vec![vec![1, 2, 3], vec![5]];
+    for (row, expected) in [None, Some(0), Some(0), Some(0), None, Some(1), None]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(block_at(&blocks, row), expected);
+    }
 }

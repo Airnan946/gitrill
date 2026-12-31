@@ -317,7 +317,10 @@ impl WorkingPane {
                                     });
                                 } else {
                                     ui.separator();
-                                    diff::preview(
+                                    let can_edit = !change.is_conflicted()
+                                        && preview.line_editable()
+                                        && (staged || change.worktree != ChangeState::Deleted);
+                                    let (_, hover) = diff::preview_with_hunks(
                                         ui,
                                         model,
                                         &mut self.selected_rows,
@@ -328,7 +331,37 @@ impl WorkingPane {
                                             highlighted: current_block,
                                             jump: self.pending_scroll_row.take(),
                                         },
+                                        if can_edit { blocks } else { &[] },
                                     );
+                                    if let Some(hit) = hover {
+                                        let action = ui.key(
+                                            (model.rows.as_ptr() as usize, staged, hit.index),
+                                            |ui| {
+                                                hunk_actions(
+                                                    ui,
+                                                    hit.anchor,
+                                                    staged,
+                                                    repo.working.mutating,
+                                                )
+                                            },
+                                        );
+                                        match action {
+                                            Some(file_rows::Action::StageToggle) => {
+                                                self.action = Some(WorkingAction::Rows {
+                                                    staged,
+                                                    preview: preview.clone(),
+                                                    rows: blocks[hit.index].clone(),
+                                                });
+                                            }
+                                            Some(file_rows::Action::Discard) => {
+                                                self.pending_discard = Some(DiscardTarget::Lines {
+                                                    preview: preview.clone(),
+                                                    rows: blocks[hit.index].clone(),
+                                                });
+                                            }
+                                            None => {}
+                                        }
+                                    }
                                 }
                             }
                             FileDiffContent::Binary { .. } => inspector::binary(ui, diff),
@@ -386,4 +419,54 @@ impl WorkingPane {
                 }
             });
     }
+}
+
+fn hunk_actions(
+    ui: &mut Ui<'_>,
+    row: cpui::Rect,
+    staged: bool,
+    busy: bool,
+) -> Option<file_rows::Action> {
+    let width = if staged { 88. } else { 146. };
+    if row.w < width + 24. {
+        return None;
+    }
+    let place = cpui::Place::At(row.x + row.w - width - 12., row.y);
+    ui.overlay(place)
+        .w(width)
+        .h(row.h)
+        .rounded(6)
+        .shadow_md()
+        .bg_surface()
+        .children(|ui| {
+            ui.row().fill().gap(2).items_center().children(|ui| {
+                let (key, tip) = if staged {
+                    ("quick-unstage", "diff-unstage-hunk")
+                } else {
+                    ("quick-stage", "diff-stage-hunk")
+                };
+                if ui
+                    .button(t!(key))
+                    .tooltip(t!(tip))
+                    .small()
+                    .w_fill()
+                    .disabled(busy)
+                    .clicked()
+                {
+                    return Some(file_rows::Action::StageToggle);
+                }
+                if !staged
+                    && ui
+                        .button(t!("confirm-discard-confirm"))
+                        .tooltip(t!("diff-discard-hunk"))
+                        .small()
+                        .w_fill()
+                        .disabled(busy)
+                        .clicked()
+                {
+                    return Some(file_rows::Action::Discard);
+                }
+                None
+            })
+        })
 }

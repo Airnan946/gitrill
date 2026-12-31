@@ -757,3 +757,65 @@ fn double_click_toggles_only_the_clicked_file() {
         "base.txt\nmain.txt\n"
     );
 }
+
+#[test]
+fn hover_actions_target_the_pointed_hunk_without_opening_tools() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    let path = repo.join("file.txt");
+    std::fs::write(&path, "first\ncontext\nlast\n").unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Base"]);
+    std::fs::write(&path, "start\ncontext\nend\n").unwrap();
+    let mut h = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    h.resize(900, 600);
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Base")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| h.find(Role::Label, "end").is_some()));
+    h.hover(Role::Label, "context");
+    assert!(h.find(Role::Button, "Stage").is_none());
+    h.hover(Role::Label, "end");
+    h.frame();
+    h.click(Role::Button, "Stage");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Label, "last")
+        .is_none()
+        && h.find(Role::Label, "start").is_some()));
+    assert_eq!(
+        git_stdout(&repo, &["show", ":file.txt"]),
+        "first\ncontext\nend\n"
+    );
+    h.click(Role::Button, "Split");
+    h.hover(Role::Label, "start");
+    h.frame();
+    h.click(Role::Button, "Discard");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Dialog, "Discard changes?")
+        .is_some()));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "start\ncontext\nend\n"
+    );
+    h.click(Role::Button, "Discard");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Unstage File")
+        .is_some()
+        && h.find(Role::Label, "last").is_some()));
+    h.hover(Role::Label, "end");
+    h.frame();
+    h.click(Role::Button, "Unstage");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Stage File")
+        .is_some()));
+    assert_eq!(git_stdout(&repo, &["diff", "--cached", "--name-only"]), "");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "first\ncontext\nend\n"
+    );
+}
