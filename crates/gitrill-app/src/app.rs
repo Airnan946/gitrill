@@ -61,8 +61,8 @@ use gitrill_git::{
 };
 use gitrill_model::conflict::{self, ConflictChoice};
 use gitrill_model::{
-    Change, ChangeState, Commit, CommitRef, CommitSearchMethod, FileDiff, FileDiffContent,
-    RepoOperation, SubmoduleStatus, change_blocks,
+    Change, ChangeState, Commit, CommitSearchMethod, FileDiff, FileDiffContent, RepoOperation,
+    SubmoduleStatus, change_blocks,
 };
 use gitrill_state::preferences::GitProgram;
 use gitrill_state::{
@@ -1472,11 +1472,6 @@ fn tool_button(
     } else {
         button.icon_only().clicked()
     }
-}
-
-fn ref_badge(ui: &mut Ui<'_>, reference: &CommitRef) {
-    let label = reference.label();
-    ui.badge(label);
 }
 
 fn submodule_status_key(status: SubmoduleStatus) -> &'static str {

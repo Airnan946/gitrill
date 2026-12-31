@@ -564,3 +564,46 @@ fn focused_inputs_paint_a_single_border_with_no_outer_halo() {
         }
     }
 }
+
+#[test]
+fn status_button_tooltips_match_the_toolbar() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    let dir = tempfile::tempdir().unwrap();
+    init_repo_with_history(dir.path(), "Main work", "Topic work");
+    for (lang, width, height, scale, theme) in [
+        ("zh-CN", 900, 600, 1., gitrill_ui::light()),
+        ("en-US", 1280, 800, 2., gitrill_ui::dark()),
+    ] {
+        cpui::i18n::set_language(lang);
+        let mut h = Harness::with(
+            cpui_test::Setup::new()
+                .size(width, height)
+                .scale(scale)
+                .theme(theme),
+            GitRillApp::for_test_open(dir.path().to_owned()),
+        );
+        let refresh = cpui::t!("repo-refresh").to_string();
+        assert!(wait_until(&mut h, |h| h
+            .find(Role::Button, "Main work")
+            .is_some()));
+        let tooltip_height = |h: &mut Harness<GitRillApp>, label: &str| {
+            h.hover(Role::Button, label);
+            h.advance(Duration::from_millis(800));
+            h.frame();
+            h.all(Role::Tooltip)
+                .first()
+                .expect("visible tooltip")
+                .rect()
+                .h
+        };
+        let reference = tooltip_height(&mut h, &refresh);
+        assert!(reference > 0.);
+        for key in ["settings-keys", "nav-commands", "repo-settings"] {
+            let label = cpui::t!(key).to_string();
+            let rect = h.get(Role::Button, &label).rect();
+            assert_eq!((rect.w, rect.h), (24., 24.));
+            assert_eq!(tooltip_height(&mut h, &label), reference, "{lang} {key}");
+        }
+    }
+}

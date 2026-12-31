@@ -258,11 +258,22 @@ impl Inspector {
                     if self.tab != prev {
                         self.select(0);
                     }
-                    if width > 560. {
+                    if self.tab == Tab::Info {
+                        ui.spacer();
+                        ui.text(&commit.sha)
+                            .mono()
+                            .muted()
+                            .text_sm()
+                            .truncate()
+                            .selectable()
+                            .tooltip(&commit.sha);
+                    } else if width > 560. {
                         ui.text(commit.short_sha()).mono().muted().text_sm();
                     }
                     result.copy = tool_button(ui, "history-copy", I::Copy, false, false);
-                    ui.spacer();
+                    if self.tab != Tab::Info {
+                        ui.spacer();
+                    }
                     if self.tab == Tab::Files
                         && repo.detail.sha.as_deref() == Some(&commit.sha)
                         && let Some(detail) = &repo.detail.detail
@@ -278,7 +289,7 @@ impl Inspector {
                     }
                 });
             if self.tab == Tab::Info {
-                result.parent = info(ui, repo, commit);
+                result.parent = ui.key(&commit.sha, |ui| info(ui, repo, commit));
                 return;
             }
             let tree = self.tab == Tab::Tree;
@@ -633,47 +644,75 @@ pub(super) fn file_list(
 
 fn info(ui: &mut Ui<'_>, repo: &OpenRepo, commit: &Commit) -> Option<usize> {
     let mut selected = None;
-    ui.scroll().w_fill().h_fill().children(|ui| {
-        ui.column().w_fill().p(12).gap(6).children(|ui| {
-            ui.row().w_fill().gap(6).items_center().children(|ui| {
-                ui.icon(I::User).size(16);
-                ui.text(&commit.author.name).font_semibold().truncate();
-                ui.text(&commit.author.email).muted().text_sm().truncate();
-            });
-            ui.text(&commit.commit_date).muted().text_sm();
-            ui.text(&commit.sha).mono().text_sm().selectable();
-            if !commit.parents.is_empty() {
-                ui.row().w_fill().gap(6).items_center().children(|ui| {
-                    ui.text(t!("history-parents")).text_sm().muted();
-                    for parent in &commit.parents {
-                        let pos = repo.commits().iter().position(|c| c.sha == *parent);
-                        if ui
-                            .button(&parent[..8.min(parent.len())])
-                            .link()
-                            .small()
-                            .disabled(pos.is_none())
-                            .clicked()
-                        {
-                            selected = pos;
+    let message = repo
+        .detail
+        .detail
+        .as_ref()
+        .filter(|_| repo.detail.sha.as_deref() == Some(&commit.sha))
+        .map_or(commit.subject.as_str(), |detail| &detail.message);
+    let muted = ui.theme().muted_foreground;
+    ui.scroll().fill().children(|ui| {
+        ui.column().w_fill().px(16).py(12).gap(10).children(|ui| {
+            if !message.is_empty() {
+                // Keep the original line breaks and a single selection across title and body.
+                let title = message.lines().next().unwrap_or_default();
+                ui.rich_text::<()>(|text| {
+                    text.bold(title);
+                    text.text(&message[title.len()..]);
+                })
+                .w_fill()
+                .text_size(14)
+                .line_height(21)
+                .selectable();
+                ui.separator();
+            }
+            ui.row()
+                .w_fill()
+                .gap(6)
+                .items_center()
+                .flex_wrap()
+                .children(|ui| {
+                    ui.icon(I::User).size(15).text_color(muted);
+                    ui.text(&commit.author.name).font_semibold().selectable();
+                    ui.text(&commit.author.email).muted().text_sm().selectable();
+                    ui.spacer();
+                    ui.row().gap(5).items_center().children(|ui| {
+                        ui.icon(I::Clock).size(14).text_color(muted);
+                        ui.text(&commit.commit_date).muted().text_sm().selectable();
+                    });
+                });
+            if !commit.parents.is_empty() || !commit.refs.is_empty() {
+                ui.row()
+                    .w_fill()
+                    .gap(6)
+                    .items_center()
+                    .flex_wrap()
+                    .children(|ui| {
+                        if !commit.parents.is_empty() {
+                            ui.text(t!("history-parents")).text_sm().muted();
                         }
-                    }
-                });
+                        for parent in &commit.parents {
+                            let pos = repo.commits().iter().position(|c| c.sha == *parent);
+                            if ui
+                                .button(&parent[..8.min(parent.len())])
+                                .link()
+                                .small()
+                                .disabled(pos.is_none())
+                                .tooltip(parent)
+                                .clicked()
+                            {
+                                selected = pos;
+                            }
+                        }
+                        let lane = repo
+                            .selected_commit
+                            .and_then(|i| repo.graph().get(i))
+                            .map_or(0, |row| row.color);
+                        for reference in &commit.refs {
+                            history::ref_badge(ui, reference, lane);
+                        }
+                    });
             }
-            if !commit.refs.is_empty() {
-                ui.row().w_fill().gap(4).flex_wrap().children(|ui| {
-                    for r in &commit.refs {
-                        ref_badge(ui, r);
-                    }
-                });
-            }
-            ui.separator();
-            ui.text(
-                repo.detail
-                    .detail
-                    .as_ref()
-                    .map_or(commit.subject.as_str(), |d| &d.message),
-            )
-            .selectable();
         });
     });
     selected

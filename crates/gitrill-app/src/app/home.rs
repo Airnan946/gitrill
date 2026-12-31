@@ -911,21 +911,31 @@ impl GitRillApp {
                     ui.text(e).truncate().text_color(theme.danger).text_sm();
                 }
                 ui.spacer();
-                // Keep the 24 px hit targets while sizing the icons independently of the status text.
+                // CPUI sizes icons from the button font and tooltips from font_size_sm.
+                // Use regular buttons here so the shared tooltip size stays unchanged.
                 let icons = cpui::Theme {
                     foreground: theme.muted_foreground,
-                    font_size_sm: 16.,
-                    control_height_sm: 24.,
+                    font_size: 16.,
+                    control_height: 24.,
                     ..theme
                 };
                 ui.with_theme(icons, |ui| {
-                    if tool_button(ui, "settings-keys", I::Keyboard, false, false) {
+                    let button = |ui: &mut Ui<'_>, key: &'static str, icon: I| {
+                        let label = t!(key);
+                        ui.button(&label)
+                            .icon(icon)
+                            .icon_only()
+                            .ghost()
+                            .tooltip(&label)
+                            .clicked()
+                    };
+                    if button(ui, "settings-keys", I::Keyboard) {
                         self.show_settings(ui, preferences::Section::Keys);
                     }
-                    if tool_button(ui, "nav-commands", I::Terminal, false, false) {
+                    if button(ui, "nav-commands", I::Terminal) {
                         self.open_palette(ui);
                     }
-                    if tool_button(ui, "repo-settings", I::Settings, false, false) {
+                    if button(ui, "repo-settings", I::Settings) {
                         self.show_settings(ui, preferences::Section::General);
                     }
                 });

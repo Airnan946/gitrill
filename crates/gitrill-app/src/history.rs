@@ -119,17 +119,7 @@ pub fn row(
                                 let max = (p.size().0 * 0.58).max(0.);
                                 let font = badge_font;
                                 for (i, reference) in commit.refs.iter().enumerate() {
-                                    let fg = match reference.kind {
-                                        RefKind::Tag => {
-                                            Color::hex(if dark { 0xf1c477 } else { 0xb45b08 })
-                                        }
-                                        RefKind::LocalBranch | RefKind::RemoteBranch => {
-                                            gitrill_ui::graph_color(g.color, dark)
-                                        }
-                                        RefKind::Head | RefKind::CurrentBranch => {
-                                            gitrill_ui::theme::selection_ink(&theme)
-                                        }
-                                    };
+                                    let (icon, fg) = ref_style(reference.kind, &theme, g.color);
                                     let badge = p.measure(font, &reference.name) + 27.;
                                     if x + badge > max {
                                         p.text(
@@ -146,15 +136,7 @@ pub fn row(
                                         5.,
                                         bg.mix(fg, 0.14),
                                     );
-                                    p.icon(
-                                        match reference.kind {
-                                            RefKind::Tag => cpui::IconName::Tag,
-                                            RefKind::RemoteBranch => cpui::IconName::Cloud,
-                                            _ => cpui::IconName::GitBranch,
-                                        },
-                                        Rect::new(x + 5., center - 6., 12., 12.),
-                                        fg,
-                                    );
+                                    p.icon(icon, Rect::new(x + 5., center - 6., 12., 12.), fg);
                                     p.text(
                                         font,
                                         (x + 20., badge_y),
@@ -210,6 +192,40 @@ pub fn row(
         })
     });
     pressed || r.clicked() || r.secondary_clicked()
+}
+
+fn ref_style(kind: RefKind, theme: &cpui::Theme, lane: usize) -> (cpui::IconName, Color) {
+    use cpui::IconName as I;
+    let dark = theme.is_dark();
+    match kind {
+        RefKind::Tag => (I::Tag, Color::hex(if dark { 0xf1c477 } else { 0xb45b08 })),
+        RefKind::RemoteBranch => (I::Cloud, gitrill_ui::graph_color(lane, dark)),
+        RefKind::LocalBranch => (I::GitBranch, gitrill_ui::graph_color(lane, dark)),
+        RefKind::Head | RefKind::CurrentBranch => {
+            (I::GitBranch, gitrill_ui::theme::selection_ink(theme))
+        }
+    }
+}
+
+pub(crate) fn ref_badge(ui: &mut Ui<'_>, reference: &gitrill_model::CommitRef, lane: usize) {
+    let theme = ui.theme();
+    let (icon, fg) = ref_style(reference.kind, &theme, lane);
+    let bg = theme.surface.mix(fg, 0.14);
+    let ink = gitrill_ui::theme::readable(fg, bg);
+    ui.row()
+        .gap(4)
+        .px(6)
+        .py(3)
+        .rounded(5)
+        .bg(bg)
+        .items_center()
+        .children(|ui| {
+            ui.icon(icon).size(12).text_color(ink);
+            ui.text(&reference.name)
+                .text_sm()
+                .text_color(ink)
+                .selectable();
+        });
 }
 
 pub(crate) fn avatar(ui: &mut Ui<'_>, name: &str, picture: Option<&cpui::Bitmap>) {

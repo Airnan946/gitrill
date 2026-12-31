@@ -934,3 +934,60 @@ fn disambiguates_names_and_opens_author_search_from_changes() {
     h.frame();
     assert!(h.find(Role::Button, "Clear Filter / Search").is_some());
 }
+
+#[test]
+fn commit_information_keeps_message_together_and_navigates_to_parent() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("zh-CN");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    run_git(&repo, &["commit", "--allow-empty", "-m", "初始化项目"]);
+    let parent = git_stdout(&repo, &["rev-parse", "HEAD"]);
+    let message = "调整提交信息排版\n\n保留段落和缩进。\n\n  - 复制提交内容\n  - 跳转到父提交";
+    run_git(&repo, &["commit", "--allow-empty", "-m", message]);
+    let branch = format!("feature/{}layout", "commit-information-".repeat(7));
+    run_git(&repo, &["branch", &branch]);
+    let sha = git_stdout(&repo, &["rev-parse", "HEAD"]);
+    for (width, height, scale, theme) in [
+        (900, 600, 1., gitrill_ui::light()),
+        (1280, 800, 2., gitrill_ui::dark()),
+    ] {
+        let mut h = Harness::with(
+            cpui_test::Setup::new()
+                .size(width, height)
+                .scale(scale)
+                .theme(theme),
+            GitRillApp::for_test_open(repo.clone()),
+        );
+        assert!(wait_until(&mut h, |h| h
+            .find(Role::RadioButton, "提交信息")
+            .is_some()));
+        h.click(Role::RadioButton, "提交信息");
+        assert!(wait_until(&mut h, |h| h
+            .find(Role::Label, message)
+            .is_some()));
+        h.settle();
+        let header = h.get(Role::Label, sha.trim()).rect();
+        let text = h.get(Role::Label, message).rect();
+        let parents = h.get(Role::Label, "父提交").rect();
+        let badge = h.get(Role::Label, &branch).rect();
+        assert!(header.y + header.h <= text.y);
+        assert!(text.y + text.h <= parents.y);
+        assert!(badge.x + badge.w <= width as f32);
+        assert_eq!(
+            h.click(Role::Button, "复制提交 SHA").clipboard.as_deref(),
+            Some(sha.trim())
+        );
+        h.scroll_at((text.x + 10., text.y + 10.), 0., 1000.);
+        h.settle();
+        h.click(Role::Button, &parent[..8]);
+        assert!(wait_until(&mut h, |h| h
+            .find(Role::Label, parent.trim())
+            .is_some()
+            && h.find(Role::Label, "初始化项目").is_some()
+            && h.find(Role::Label, "父提交").is_none()
+            && h.find(Role::Label, message).is_none()));
+    }
+}
