@@ -508,7 +508,7 @@ fn push_review_uses_renamed_upstream_and_allows_an_explicit_alternative() {
         Some("release")
     );
     assert!(wait_until(&mut h, |h| has_label(h, "Outgoing commits: 0")));
-    assert!(has_label(&mut h, "Remote target  origin/release ["));
+    assert!(h.find(Role::Label, "origin/release").is_some());
     h.click(Role::CheckBox, "Push (Force with Lease)");
     assert!(wait_until(&mut h, |h| has_alert(
         h,
@@ -522,8 +522,8 @@ fn push_review_uses_renamed_upstream_and_allows_an_explicit_alternative() {
         "Estimated outgoing commits"
     )));
     assert!(has_label(&mut h, "remote.git"));
-    assert!(!has_label(&mut h, "Remote target  origin/release"));
-    assert!(has_label(&mut h, "Remote target  origin/topic/new"));
+    assert!(h.find(Role::Label, "origin/release").is_none());
+    assert!(h.find(Role::Label, "origin/topic/new").is_some());
     h.click(Role::Button, "Push");
     assert!(wait_until(&mut h, |h| has_label(h, "Push complete")));
     assert_eq!(
@@ -534,6 +534,75 @@ fn push_review_uses_renamed_upstream_and_allows_an_explicit_alternative() {
         git_stdout(&remote, &["rev-parse", "topic/new"]),
         git_stdout(&repo, &["rev-parse", "HEAD"])
     );
+}
+
+#[test]
+fn push_dialog_aligns_refs_and_keeps_force_warning_above_actions() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("review");
+    init_repo_with_history(&repo, "Main", "Feature");
+    run_git(dir.path(), &["init", "--bare", "remote.git"]);
+    run_git(&repo, &["remote", "add", "origin", "../remote.git"]);
+    run_git(&repo, &["push", "origin", "HEAD~1:refs/heads/release"]);
+    run_git(&repo, &["branch", "--set-upstream-to=origin/release"]);
+    let local = git_stdout(&repo, &["rev-parse", "HEAD"]);
+    let remote = git_stdout(&repo, &["rev-parse", "origin/release"]);
+
+    for (lang, push, force, cancel) in [
+        ("en-US", "Push", "Push (Force with Lease)", "Cancel"),
+        ("zh-CN", "推送", "强制推送（Force with Lease）", "取消"),
+        ("zh-TW", "推送", "強制推送（Force with Lease）", "取消"),
+    ] {
+        cpui::i18n::set_language(lang);
+        for (w, hgt, scale, theme) in [
+            (900, 600, 1., gitrill_ui::light()),
+            (1280, 800, 2., gitrill_ui::dark()),
+        ] {
+            let mut h = Harness::with(
+                cpui_test::Setup::new()
+                    .size(w, hgt)
+                    .scale(scale)
+                    .theme(theme),
+                GitRillApp::for_test_open(repo.clone()),
+            );
+            let toolbar = format!("{push} 1");
+            assert!(wait_until(&mut h, |h| h
+                .find(Role::Button, &toolbar)
+                .is_some()));
+            h.click(Role::Button, &toolbar);
+            assert!(wait_until(&mut h, |h| h
+                .find(Role::Label, "origin/release")
+                .is_some()));
+            h.settle();
+            let selector = h.only(Role::ComboBox).rect();
+            let input = h.only(Role::TextInput).rect();
+            assert_eq!(selector.y, input.y);
+            assert!(selector.x + selector.w < input.x);
+            let source = h.get(Role::Label, "main").rect();
+            let target = h.get(Role::Label, "origin/release").rect();
+            assert_eq!(source.x, target.x);
+            let head = h.get(Role::Label, &local[..12]).rect();
+            let expected = h.get(Role::Label, &remote[..12]).rect();
+            assert_eq!(head.x, expected.x);
+            for (name, sha) in [(source, head), (target, expected)] {
+                assert!(name.x + name.w < sha.x);
+                assert!((name.y + name.h / 2. - sha.y - sha.h / 2.).abs() < 1.);
+            }
+            let option = h.get(Role::CheckBox, force).rect();
+            let gap = h.get(Role::Button, cancel).rect().y - (option.y + option.h);
+            assert!((12.0..=36.0).contains(&gap), "{lang}: {gap}");
+            h.click(Role::CheckBox, force);
+            h.settle();
+            let warning = h.only(Role::Alert).rect();
+            let option = h.get(Role::CheckBox, force).rect();
+            assert!(option.y + option.h < warning.y);
+            assert!(warning.y + warning.h < h.get(Role::Button, force).rect().y);
+            h.key(cpui::Key::Escape);
+            assert!(h.find(Role::Button, &toolbar).is_some());
+        }
+    }
 }
 
 #[test]
@@ -561,10 +630,13 @@ fn long_push_refs_are_readable_before_confirming() {
         h.click(Role::Button, "Push");
         assert!(wait_until(&mut h, |h| has_label(
             h,
-            &format!("origin/{remote} [")
+            &format!("origin/{remote}")
         )));
         h.click(Role::CheckBox, "Push (Force with Lease)");
-        h.frame();
+        h.settle();
+        let warning = h.only(Role::Alert).rect();
+        let force = h.get(Role::CheckBox, "Push (Force with Lease)").rect();
+        assert!(force.y + force.h < warning.y);
         for name in [&local, &remote] {
             let rect = h
                 .all(Role::Label)
@@ -582,4 +654,60 @@ fn long_push_refs_are_readable_before_confirming() {
         h.click(Role::Button, "Cancel");
         assert_eq!(git_stdout(&repo, &["show-ref"]), before);
     }
+}
+
+#[test]
+fn fetch_and_pull_fit_the_options_and_identify_the_selected_upstream() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("sync");
+    init_repo_with_history(&repo, "Main", "Feature");
+    run_git(dir.path(), &["init", "--bare", "remote.git"]);
+    run_git(&repo, &["remote", "add", "origin", "../remote.git"]);
+    run_git(&repo, &["push", "-u", "origin", "main:release"]);
+    let before = git_stdout(&repo, &["rev-parse", "HEAD"]);
+    for (lang, fetch, pull, cancel) in [
+        ("en-US", "Fetch", "Pull", "Cancel"),
+        ("zh-CN", "获取", "拉取", "取消"),
+        ("zh-TW", "擷取", "拉取", "取消"),
+    ] {
+        cpui::i18n::set_language(lang);
+        for (w, height, scale, theme) in [
+            (900, 600, 1., gitrill_ui::light()),
+            (1280, 800, 2., gitrill_ui::dark()),
+        ] {
+            let mut h = Harness::with(
+                cpui_test::Setup::new()
+                    .size(w, height)
+                    .scale(scale)
+                    .theme(theme),
+                GitRillApp::for_test_open(repo.clone()),
+            );
+            assert!(wait_until(&mut h, |h| h
+                .find(Role::Button, fetch)
+                .is_some()));
+            for action in [fetch, pull] {
+                h.click(Role::Button, action);
+                assert!(wait_until(&mut h, |h| h.all(Role::Switch).len() == 2));
+                let switches = h.all(Role::Switch);
+                assert_eq!(switches.len(), 2);
+                let last = switches[1].rect();
+                let gap = h.get(Role::Button, cancel).rect().y - last.y - last.h;
+                assert!((12.0..=40.0).contains(&gap), "{action}: {gap}");
+                if action == pull {
+                    let fields = h.all(Role::ComboBox);
+                    assert_eq!(fields.len(), 2);
+                    assert_eq!(fields[0].rect().y, fields[1].rect().y);
+                    let local = h.get(Role::Label, "main").rect();
+                    let source = h.get(Role::Label, "origin/release").rect();
+                    assert_eq!(local.x, source.x);
+                    assert!(local.y < source.y && source.y < last.y);
+                    assert!(h.find(Role::Label, &before[..12]).is_some());
+                }
+                h.click(Role::Button, cancel);
+            }
+        }
+    }
+    assert_eq!(git_stdout(&repo, &["rev-parse", "HEAD"]), before);
 }

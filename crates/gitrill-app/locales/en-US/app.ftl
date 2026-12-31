@@ -744,13 +744,13 @@ bisect-hint = Git bisects this range. Leave the good revision blank to mark it l
 links-hint = Available variables include { "{" }branch{ "}" }, { "{" }sha{ "}" } and { "{" }short_sha{ "}" }.
 operation-review = Review conflicts
 
-sync-local = Local branch: { $branch }
+sync-from = Pull from
 sync-source = Pull from branch
 sync-target = Push to branch
 sync-upstream = Set destination as upstream
 sync-lease = Force pushing may rewrite remote history. Git rejects the push if the branch differs from the previewed tracking ref.
 sync-lease-missing = No tracking ref is available. Git will reject the push if the remote branch exists.
-sync-destination = Destination: { $address }
+sync-destination = Destination
 sync-multiple-destinations = Multiple push destinations are not supported. Configure a single address before pushing.
 sync-outgoing = Outgoing commits: { $count } (local tracking ref)
 sync-estimate = Estimated outgoing commits: { $count } (no tracking ref)

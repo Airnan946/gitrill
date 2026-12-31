@@ -104,22 +104,112 @@ impl Sync {
         }
     }
 
-    fn preview_push(
-        &mut self,
-        ui: &mut Ui<'_>,
-        info: &gitrill_git::RepoInfo,
-        defaults: GitDefaults,
-    ) -> bool {
-        ui.text(t!("sync-target")).text_sm().muted();
+    fn remote_field(&mut self, ui: &mut Ui<'_>, repo: &RepoSnapshot) {
+        ui.text(t!("sync-remote")).text_sm().muted();
+        let choices: Vec<_> = self
+            .remotes
+            .iter()
+            .map(|r| (r.name.clone(), r.name.clone()))
+            .collect();
         if gitrill_ui::theme::field(ui, |ui| {
-            ui.text_input(&mut self.target)
-                .aria_label(t!("sync-target"))
+            ui.select(&mut self.remote, &choices)
+                .aria_label(t!("sync-remote"))
                 .w_fill()
                 .changed()
         }) {
-            self.force = false;
+            self.change_remote(repo);
         }
+    }
+
+    fn dialog_size(&self, ui: &Ui<'_>) -> (f32, f32) {
+        if self.op == RemoteOp::Fetch {
+            return (512., 244.);
+        }
+        // Leave room for wrapped refs. The body can still scroll for unusually long names.
+        let font = cpui::Font::ui(ui.theme().font_size).bold();
+        let width = |name: &str| ui.font_system().measure(font, name);
+        let wrapped = width(&self.local) > 290.
+            || width(&self.remote) + width("/") + width(&self.target) > 290.;
+        let mut height = if self.op == RemoteOp::Pull {
+            320.
+        } else {
+            360.
+        };
+        if wrapped {
+            height += 80.;
+        }
+        if self.op == RemoteOp::Pull && (self.target.is_empty() || self.local.is_empty()) {
+            height += 52.;
+        }
+        if self.force {
+            height += 64.;
+        }
+        (560., height)
+    }
+
+    fn form(&mut self, ui: &mut Ui<'_>, repo: &RepoSnapshot, defaults: GitDefaults) -> bool {
+        if self.op == RemoteOp::Fetch {
+            ui.column()
+                .w_fill()
+                .gap(6)
+                .children(|ui| self.remote_field(ui, repo));
+            ui.switch(&mut self.prune, t!("fetch-option-prune"));
+            ui.switch(&mut self.tags, t!("fetch-option-tags"));
+            return true;
+        }
+        ui.row().w_fill().gap(12).children(|ui| {
+            ui.column()
+                .w(180)
+                .gap(6)
+                .children(|ui| self.remote_field(ui, repo));
+            ui.column().w_fill().gap(6).children(|ui| {
+                if self.op == RemoteOp::Pull {
+                    ui.text(t!("sync-source")).text_sm().muted();
+                    if !self.sources.is_empty() {
+                        gitrill_ui::theme::field(ui, |ui| {
+                            ui.select(&mut self.target, &self.sources)
+                                .aria_label(t!("sync-source"))
+                                .w_fill();
+                        });
+                    }
+                    return;
+                }
+                ui.text(t!("sync-target")).text_sm().muted();
+                if gitrill_ui::theme::field(ui, |ui| {
+                    ui.text_input(&mut self.target)
+                        .aria_label(t!("sync-target"))
+                        .w_fill()
+                        .changed()
+                }) {
+                    self.force = false;
+                }
+            });
+        });
+        if self.local.is_empty() || repo.info.bare {
+            ui.alert(t!("sync-no-branch")).warning();
+            return false;
+        }
+        if self.op == RemoteOp::Pull {
+            chrome::review_panel(ui, 0., |ui| {
+                chrome::review_ref(ui, "review-local", &self.local, self.head.as_deref());
+                if !self.target.is_empty() {
+                    let source = format!("{}/{}", self.remote, self.target);
+                    chrome::review_ref(ui, "sync-from", &source, None);
+                }
+            });
+            if self.target.is_empty() {
+                ui.alert(t!("sync-source-missing")).warning();
+            }
+            ui.switch(&mut self.rebase, t!("pull-option-rebase"));
+            ui.switch(&mut self.autostash, t!("pull-option-autostash"));
+            return !self.target.is_empty();
+        }
+        self.push_form(ui, repo, defaults)
+    }
+
+    fn push_form(&mut self, ui: &mut Ui<'_>, repo: &RepoSnapshot, defaults: GitDefaults) -> bool {
         let Some(head) = self.head.clone() else {
+            ui.alert(t!("sync-no-head")).warning();
             return false;
         };
         let key = (self.remote.clone(), self.target.clone());
@@ -129,7 +219,7 @@ impl Sync {
             let Some(remote) = self.remotes.iter().find(|r| r.name == self.remote).cloned() else {
                 return false;
             };
-            let info = info.clone();
+            let info = repo.info.clone();
             let local = self.local.clone();
             let target = self.target.clone();
             self.preview_for = Some(key.clone());
@@ -149,53 +239,46 @@ impl Sync {
                     })
             });
         }
-        let ready = match &self.preview {
-            Read::Ready(plan) if self.preview_for.as_ref() == Some(&key) => {
-                let address = plan.destination_label();
-                let expected = plan
-                    .expected()
-                    .map(|sha| format!(" [{}]", &sha[..12]))
-                    .unwrap_or_default();
-                ui.text(format!(
-                    "{}  {}/{}{}",
-                    t!("review-target"),
-                    self.remote,
-                    self.target,
-                    expected
-                ))
-                .w_fill()
-                .font_semibold();
-                ui.text(t!("sync-destination", address = address))
-                    .text_sm()
-                    .w_fill()
-                    .truncate()
-                    .tooltip(address);
-                let label = if plan.expected().is_some() {
-                    "sync-outgoing"
-                } else {
-                    "sync-estimate"
-                };
-                ui.text(t!(label, count = plan.outgoing)).muted().text_sm();
-                true
+        // Keep the options steady while the outgoing count is loading.
+        let ready = chrome::review_panel(ui, 120., |ui| {
+            chrome::review_ref(ui, "review-local", &self.local, self.head.as_deref());
+            match &self.preview {
+                Read::Ready(plan) if self.preview_for.as_ref() == Some(&key) => {
+                    let target = format!("{}/{}", self.remote, self.target);
+                    chrome::review_ref(ui, "review-target", &target, plan.expected());
+                    let address = plan.destination_label();
+                    chrome::review_row(ui, "sync-destination", |ui| {
+                        ui.text(address)
+                            .text_sm()
+                            .w_fill()
+                            .truncate()
+                            .tooltip(address);
+                    });
+                    ui.separator();
+                    let label = if plan.expected().is_some() {
+                        "sync-outgoing"
+                    } else {
+                        "sync-estimate"
+                    };
+                    ui.text(t!(label, count = plan.outgoing))
+                        .font_semibold()
+                        .w_fill();
+                    true
+                }
+                Read::Failed(error) => {
+                    ui.text(error).w_fill().line_clamp(3).tooltip(error);
+                    false
+                }
+                _ => {
+                    ui.text(t!("sync-preview")).text_sm().muted();
+                    false
+                }
             }
-            Read::Failed(error) => {
-                ui.text(error).w_fill().line_clamp(3).tooltip(error);
-                false
-            }
-            _ => {
-                ui.text(t!("sync-preview")).text_sm().muted();
-                false
-            }
-        };
-        ui.checkbox(&mut self.set_upstream, t!("sync-upstream"));
-        ui.checkbox(&mut self.force, t!("remote-push-force"));
-        if self.force {
-            let warning = match &self.preview {
-                Read::Ready(plan) if ready && plan.expected().is_none() => "sync-lease-missing",
-                _ => "sync-lease",
-            };
-            ui.alert(t!(warning)).warning();
-        }
+        });
+        ui.column().w_fill().gap(10).children(|ui| {
+            ui.checkbox(&mut self.set_upstream, t!("sync-upstream"));
+            ui.checkbox(&mut self.force, t!("remote-push-force"));
+        });
         ready
     }
 }
@@ -240,102 +323,49 @@ impl GitRillApp {
         };
         let mut accept = false;
         let mut cancel = false;
-        let push = matches!(draft.op, RemoteOp::Push | RemoteOp::PushForce);
-        let closed = chrome::wide_dialog(
-            ui,
-            key,
-            t!(title),
-            t!(title),
-            if push {
-                (680., 504.)
-            } else if draft.op == RemoteOp::Fetch {
-                (512., 300.)
-            } else {
-                (560., 420.)
-            },
-            |ui| {
-                ui.column().fill().p(16).gap(6).children(|ui| {
-                    let mut valid = !repo.working.mutating;
-                    ui.scroll().fill().children(|ui| {
-                        ui.column().w_fill().gap(6).children(|ui| {
-                            ui.text(t!("sync-remote")).text_sm().muted();
-                            let choices: Vec<_> = draft
-                                .remotes
-                                .iter()
-                                .map(|r| (r.name.clone(), r.name.clone()))
-                                .collect();
-                            if gitrill_ui::theme::field(ui, |ui| {
-                                ui.select(&mut draft.remote, &choices).w_fill().changed()
-                            }) {
-                                draft.change_remote(&repo.snapshot);
-                            }
-
-                            if draft.op != RemoteOp::Fetch {
-                                if draft.local.is_empty() || repo.snapshot.info.bare {
-                                    ui.alert(t!("sync-no-branch")).warning();
-                                    valid = false;
+        let closed =
+            chrome::wide_dialog(ui, key, t!(title), t!(title), draft.dialog_size(ui), |ui| {
+                ui.column()
+                    .fill()
+                    .px(16)
+                    .pt(4)
+                    .pb(16)
+                    .gap(6)
+                    .children(|ui| {
+                        let mut valid = !repo.working.mutating;
+                        ui.scroll().fill().children(|ui| {
+                            ui.column().w_fill().gap(12).children(|ui| {
+                                valid &= draft.form(ui, &repo.snapshot, self.git_defaults());
+                            });
+                        });
+                        if draft.force {
+                            let warning = match &draft.preview {
+                                Read::Ready(plan) if plan.expected().is_none() => {
+                                    "sync-lease-missing"
+                                }
+                                _ => "sync-lease",
+                            };
+                            ui.alert(t!(warning)).warning();
+                        }
+                        chrome::dialog_actions(ui, |ui| {
+                            ui.spacer();
+                            cancel = ui.button(t!("action-cancel")).ghost().clicked();
+                            let button = ui
+                                .button(if draft.force {
+                                    t!("remote-push-force")
                                 } else {
-                                    let local = t!("sync-local", branch = &draft.local);
-                                    let head = draft
-                                        .head
-                                        .as_deref()
-                                        .map(|sha| format!(" [{}]", &sha[..12]))
-                                        .unwrap_or_default();
-                                    ui.text(format!("{local}{head}")).w_fill().font_semibold();
-                                }
-                            }
-                            match draft.op {
-                                RemoteOp::Fetch => {
-                                    ui.switch(&mut draft.prune, t!("fetch-option-prune"));
-                                    ui.switch(&mut draft.tags, t!("fetch-option-tags"));
-                                }
-                                RemoteOp::Pull => {
-                                    ui.text(t!("sync-source")).text_sm().muted();
-                                    if !draft.sources.is_empty() {
-                                        gitrill_ui::theme::field(ui, |ui| {
-                                            ui.select(&mut draft.target, &draft.sources).w_fill();
-                                        });
-                                    }
-                                    if draft.target.is_empty() {
-                                        ui.alert(t!("sync-source-missing")).warning();
-                                        valid = false;
-                                    }
-                                    ui.switch(&mut draft.rebase, t!("pull-option-rebase"));
-                                    ui.switch(&mut draft.autostash, t!("pull-option-autostash"));
-                                }
-                                _ => {
-                                    if draft.head.is_none() {
-                                        ui.alert(t!("sync-no-head")).warning();
-                                    }
-                                    valid &= draft.preview_push(
-                                        ui,
-                                        &repo.snapshot.info,
-                                        self.git_defaults(),
-                                    );
-                                }
-                            }
+                                    t!(submit)
+                                })
+                                .disabled(!valid);
+                            accept = (if draft.force {
+                                button.danger()
+                            } else {
+                                button.primary()
+                            })
+                            .clicked();
                         });
                     });
-                    chrome::dialog_actions(ui, |ui| {
-                        ui.spacer();
-                        cancel = ui.button(t!("action-cancel")).ghost().clicked();
-                        let button = ui
-                            .button(if draft.force {
-                                t!("remote-push-force")
-                            } else {
-                                t!(submit)
-                            })
-                            .disabled(!valid);
-                        accept = (if draft.force {
-                            button.danger()
-                        } else {
-                            button.primary()
-                        })
-                        .clicked();
-                    });
-                });
-            },
-        );
+            });
         if cancel || closed || ui.dialog_dismissed(key) {
             ui.close_dialog(key);
             return;

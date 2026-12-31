@@ -878,6 +878,42 @@ pub(super) fn dialog(
     });
 }
 
+pub(super) fn review_panel<R>(
+    ui: &mut Ui<'_>,
+    min_height: f32,
+    body: impl FnOnce(&mut Ui<'_>) -> R,
+) -> R {
+    let theme = ui.theme();
+    ui.column()
+        .w_fill()
+        .min_h(min_height)
+        .p(12)
+        .gap(8)
+        .rounded(theme.radius)
+        .bg(theme.background)
+        .children(body)
+}
+
+pub(super) fn review_row(ui: &mut Ui<'_>, label: &'static str, draw: impl FnOnce(&mut Ui<'_>)) {
+    ui.row().w_fill().gap(12).items_center().children(|ui| {
+        ui.text(t!(label)).text_sm().muted().w(100);
+        draw(ui);
+    });
+}
+
+pub(super) fn review_ref(ui: &mut Ui<'_>, label: &'static str, name: &str, head: Option<&str>) {
+    review_row(ui, label, |ui| {
+        ui.text(name).w_fill().font_semibold().tooltip(name);
+        if let Some(sha) = head {
+            ui.text(sha.get(..12).unwrap_or(sha))
+                .mono()
+                .text_sm()
+                .muted()
+                .tooltip(sha);
+        }
+    });
+}
+
 pub(super) fn dialog_actions(ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>)) {
     ui.row().w_fill().items_center().pt(6).gap(8).children(body);
 }

@@ -729,13 +729,13 @@ bisect-hint = Git 會在兩個版本之間逐步定位問題。留空正常提�
 links-hint = 支援變數 { "{" }branch{ "}" }、{ "{" }sha{ "}" } 和 { "{" }short_sha{ "}" }。
 operation-review = 查看衝突
 
-sync-local = 本機分支：{ $branch }
+sync-from = 拉取來源
 sync-source = 拉取來源分支
 sync-target = 推送目標分支
 sync-upstream = 將目標設為上游分支
 sync-lease = 強制推送可能改寫遠端歷史。若遠端分支與預覽時的追蹤紀錄不符，推送將遭拒。
 sync-lease-missing = 沒有本機追蹤紀錄。若遠端分支已存在，Git 會拒絕推送。
-sync-destination = 推送位址：{ $address }
+sync-destination = 推送位址
 sync-multiple-destinations = 暫不支援推送至多個位址。請設定單一推送位址後再試。
 sync-outgoing = 待推送提交數：{ $count }（依本機追蹤紀錄）
 sync-estimate = 無追蹤紀錄，預計推送 { $count } 筆提交
