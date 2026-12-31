@@ -215,6 +215,7 @@ pub(super) struct Response {
 }
 
 impl Inspector {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn show(
         &mut self,
         ui: &mut Ui<'_>,
@@ -223,6 +224,7 @@ impl Inspector {
         defaults: &GitDefaults,
         single: &mut bool,
         wrap: &mut bool,
+        dates: Dates,
     ) -> Response {
         let mut result = Response::default();
         let Some(commit) = repo.selected_commit() else {
@@ -289,7 +291,7 @@ impl Inspector {
                     }
                 });
             if self.tab == Tab::Info {
-                result.parent = ui.key(&commit.sha, |ui| info(ui, repo, commit));
+                result.parent = ui.key(&commit.sha, |ui| info(ui, repo, commit, dates));
                 return;
             }
             let tree = self.tab == Tab::Tree;
@@ -642,7 +644,7 @@ pub(super) fn file_list(
     }
 }
 
-fn info(ui: &mut Ui<'_>, repo: &OpenRepo, commit: &Commit) -> Option<usize> {
+fn info(ui: &mut Ui<'_>, repo: &OpenRepo, commit: &Commit, dates: Dates) -> Option<usize> {
     let mut selected = None;
     let message = repo
         .detail
@@ -678,7 +680,10 @@ fn info(ui: &mut Ui<'_>, repo: &OpenRepo, commit: &Commit) -> Option<usize> {
                     ui.spacer();
                     ui.row().gap(5).items_center().children(|ui| {
                         ui.icon(I::Clock).size(14).text_color(muted);
-                        ui.text(&commit.commit_date).muted().text_sm().selectable();
+                        ui.text(dates.commit(commit, true))
+                            .muted()
+                            .text_sm()
+                            .selectable();
                     });
                 });
             if !commit.parents.is_empty() || !commit.refs.is_empty() {

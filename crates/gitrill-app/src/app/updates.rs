@@ -533,9 +533,9 @@ impl GitRillApp {
             }
             if let Some(time) = self.updates.checked {
                 ui.text(format!(
-                    "{}  {} min",
+                    "{}  {}",
                     t!("update-last"),
-                    update::now().saturating_sub(time) / 60
+                    Dates::new(&self.prefs).local(time as i64, true)
                 ))
                 .text_sm()
                 .muted();

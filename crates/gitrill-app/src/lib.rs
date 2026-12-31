@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod cli;
+mod datetime;
 pub mod demo;
 pub mod hidden;
 mod history;

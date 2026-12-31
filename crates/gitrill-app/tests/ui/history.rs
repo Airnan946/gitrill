@@ -408,6 +408,13 @@ fn commit_file_dialog_shows_file_history_and_blame() {
     run_git(&repo, &["add", "."]);
     run_git(&repo, &["commit", "-m", "Second"]);
 
+    let raw = git_stdout(&repo, &["log", "-1", "--format=%ci"]);
+    let timestamp = raw[..16].replace('-', "/");
+    let has_time = |h: &Harness<GitRillApp>| {
+        h.all(Role::Label)
+            .iter()
+            .any(|label| label.name() == Some(timestamp.as_str()))
+    };
     let mut harness = Harness::new(GitRillApp::for_test_open(repo.clone()));
     assert!(
         wait_until(&mut harness, |h| {
@@ -435,6 +442,7 @@ fn commit_file_dialog_shows_file_history_and_blame() {
         .is_some()
         && h.find(Role::Button, "Second").is_some()));
     assert_eq!(harness.all(Role::Dialog).len(), 1);
+    assert!(has_time(&harness));
     harness.click(Role::RadioButton, "Blame");
     assert!(wait_until(&mut harness, |h| h
         .all(Role::Label)
@@ -458,6 +466,7 @@ fn commit_file_dialog_shows_file_history_and_blame() {
         .find(Role::Button, "Go to Line…")
         .is_some()));
     harness.click(Role::RadioButton, "Line History");
+    assert!(has_time(&harness));
     harness.click(Role::Button, "Base");
     assert!(wait_until(&mut harness, |h| h
         .find(Role::Dialog, "file.txt")

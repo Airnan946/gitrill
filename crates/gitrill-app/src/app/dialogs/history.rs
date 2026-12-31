@@ -228,6 +228,8 @@ impl GitRillApp {
         if !ui.is_dialog_open("history-filter") {
             return;
         }
+        let dates = Dates::new(&self.prefs);
+        let example = dates.date(cpui::Date::today());
         let mut draft = std::mem::take(&mut self.history_filter_draft);
         let mut apply = false;
         let mut reset = false;
@@ -272,7 +274,7 @@ impl GitRillApp {
                         gitrill_ui::theme::field(ui, |ui| {
                             ui.text_input(value)
                                 .w_fill()
-                                .placeholder(t!("history-date-example"))
+                                .placeholder(&example)
                                 .aria_label(t!(key));
                         });
                     }
@@ -304,7 +306,13 @@ impl GitRillApp {
             apply = true;
         }
         if apply {
-            let filter = self.history_filter_draft.to_filter_ref();
+            let draft = &mut self.history_filter_draft;
+            for value in [&mut draft.since, &mut draft.until] {
+                if let Some(iso) = dates.git_filter(value) {
+                    *value = iso;
+                }
+            }
+            let filter = draft.to_filter_ref();
             self.history_filter_draft = HistoryFilter::default();
             ui.close_dialog("history-filter");
             if let Some(root) = self.history_filter_repo.take()

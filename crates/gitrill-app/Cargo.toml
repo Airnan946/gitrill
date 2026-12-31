@@ -19,6 +19,7 @@ gitrill-model = { path = "../gitrill-model" }
 gitrill-state = { path = "../gitrill-state" }
 gitrill-ui = { path = "../gitrill-ui" }
 
+libc.workspace = true
 tempfile.workspace = true
 serde.workspace = true
 serde_json.workspace = true

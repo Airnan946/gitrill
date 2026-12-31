@@ -66,6 +66,8 @@ Repository trust lasts for the current session by default. GitRill adds a path t
 
 Change shortcuts or restore the defaults in **Settings → Keyboard shortcuts**. The command palette also includes repository statistics, bisect, patches, GitFlow and Git LFS.
 
+Choose a date format and a 12-hour or 24-hour clock in **Settings → General and appearance → Display**. Changes apply immediately to the commit graph, commit details, file history and line history.
+
 ### Software updates
 
 Open **Settings → About GitRill** to see the installed version, architecture and release history. Release builds with a configured verification key check at startup and hourly by default. Click the version in the status bar to check manually, then click the upgrade arrow to download. After verification, save your drafts and click **Restart to update**.

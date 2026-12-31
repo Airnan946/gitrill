@@ -22,7 +22,7 @@ Versions come from the locked workspace. Each package link points to the corresp
 | [shlex 2.0.1](https://docs.rs/crate/shlex/2.0.1) | MIT OR Apache-2.0 | Clone arguments |
 | [tempfile 3.27.0](https://docs.rs/crate/tempfile/3.27.0) | MIT OR Apache-2.0 | Temporary files and repositories |
 | [unicode-segmentation 1.14.0](https://docs.rs/crate/unicode-segmentation/1.14.0) | MIT OR Apache-2.0 | Grapheme boundaries |
-| [libc 0.2.192](https://docs.rs/crate/libc/0.2.192) | MIT OR Apache-2.0 | Unix process control |
+| [libc 0.2.192](https://docs.rs/crate/libc/0.2.192) | MIT OR Apache-2.0 | Unix process control and local time conversion |
 | [objc2-app-kit](https://docs.rs/crate/objc2-app-kit/0.2.2) and [objc2-foundation](https://docs.rs/crate/objc2-foundation/0.2.2) 0.2.2 | MIT | macOS window integration |
 | [windows-sys 0.61.2](https://docs.rs/crate/windows-sys/0.61.2) | MIT OR Apache-2.0 | Windows process and window APIs |
 | [find-msvc-tools 0.1.18](https://docs.rs/crate/find-msvc-tools/0.1.18) | MIT OR Apache-2.0 | Build only, Windows resource compilation |

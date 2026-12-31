@@ -17,6 +17,7 @@ struct Controls {
     mode: RepoMode,
     single_column: bool,
     wrap: bool,
+    dates: Dates,
 }
 
 struct HistoryContext<'a> {
@@ -80,6 +81,7 @@ impl GitRillApp {
             mode,
             single_column: self.diff_single_column,
             wrap: self.prefs.wrap_code,
+            dates: Dates::new(&self.prefs),
         };
         let mut operation_action = None;
         let refresh = header.refresh;
@@ -107,6 +109,7 @@ impl GitRillApp {
                                     pins,
                                     &mut controls.events,
                                     &mut controls.mode,
+                                    controls.dates,
                                 );
                             });
                         })
@@ -628,7 +631,7 @@ impl GitRillApp {
             let draft = self.repos[index]
                 .filter_ref
                 .as_ref()
-                .map(HistoryFilter::from_ref)
+                .map(|filter| controls.dates.filter_draft(filter))
                 .unwrap_or_default();
             let root = self.repos[index].path.clone();
             self.history_filter_draft = draft;

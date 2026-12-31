@@ -78,7 +78,7 @@ use crate::workspace::{
     ImagePair, MutationKind, OpenRepo, PreparedDiff, RepoMode, SidebarSection, ViewSource,
     filtered_change_rows,
 };
-use crate::{history, sidebar};
+use crate::{datetime::Dates, history, sidebar};
 use cpui::IconName as I;
 
 pub const APP_NAME: &str = "GitRill";

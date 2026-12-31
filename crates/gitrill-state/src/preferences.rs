@@ -64,6 +64,23 @@ pub struct WorkspaceGroup {
     pub repos: Vec<PathBuf>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DateFormat {
+    #[default]
+    YmdSlash,
+    YmdDot,
+    YmdDash,
+    MdySlash,
+    MdyDot,
+    MdyDash,
+    DmySlash,
+    DmyDot,
+    DmyDash,
+    MonthDayYear,
+    DayMonthYear,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -71,6 +88,8 @@ pub struct Preferences {
     pub appearance: AppearancePreference,
     /// BCP 47 language tag; `None` follows the system language.
     pub language: Option<String>,
+    pub date_format: DateFormat,
+    pub clock_24h: bool,
     /// Default SSH identity file applied to Git commands.
     pub ssh_key: Option<String>,
     /// Default `credential.helper` applied to Git commands.
@@ -109,6 +128,8 @@ impl Default for Preferences {
             git_program: GitProgram::System,
             appearance: AppearancePreference::System,
             language: None,
+            date_format: DateFormat::default(),
+            clock_24h: true,
             ssh_key: None,
             credential_helper: None,
             sign_commits: false,
@@ -332,6 +353,8 @@ mod tests {
         let mut prefs = Preferences {
             appearance: AppearancePreference::Dark,
             language: Some("zh-CN".into()),
+            date_format: DateFormat::DmyDot,
+            clock_24h: false,
             shortcuts: [("welcome-open".to_string(), "mod-k".to_string())].into(),
             avatar_folder: Some(dir.path().join("avatars")),
             ssh_key: Some("/tmp/id_ed25519".into()),
@@ -375,6 +398,8 @@ mod tests {
         assert_eq!(prefs.recent_repos, [PathBuf::from("a")]);
         assert!(prefs.favorites.contains(Path::new("b")));
         assert!(prefs.default_repos.is_empty());
+        assert_eq!(prefs.date_format, DateFormat::YmdSlash);
+        assert!(prefs.clock_24h);
         assert!(prefs.auto_update_check && !prefs.auto_fetch);
         assert_eq!(prefs.update_route, UpdateRoute::Auto);
         assert!(prefs.update_proxy.is_empty());

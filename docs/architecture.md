@@ -22,6 +22,8 @@ GitRill 用 Rust 和 CPUI 构建原生桌面界面。仓库数据由本机 Git �
 
 [偏好存储](../crates/gitrill-state/src/preferences.rs)管理配置目录和 JSON 文件。显式设置的 `GITRILL_CONFIG_DIR` 优先。Windows 便携版通过可执行文件旁的 `gitrill.portable` 标志使用同目录下的 `data` 保存偏好，安装版继续使用系统配置目录。[应用层](../crates/gitrill-app/src/app/persistence.rs)合并连续修改，串行写入临时文件并替换原文件，正常退出时完成待保存的修改。读取失败时保护原文件。三种语言的界面文案位于 [locales](../crates/gitrill-app/locales)。
 
+[日期时间显示](../crates/gitrill-app/src/datetime.rs)由应用层统一处理。提交列表只格式化可见行，使用 Git 提供的提交日期及原始时区。只有 Unix 时间戳的数据按本机时区转换。历史筛选在提交查询前把匹配所选格式的日期转换为 ISO 日期，其他 Git 时间表达式原样传递。切换显示偏好不会触发仓库重读。
+
 ## 从打开仓库到显示页面
 
 应用在后台验证选择的 Git 程序，验证通过后保存绝对路径。每个任务启动时按偏好跟随系统发现 Git 或使用指定文件。旧的 default 偏好兼容跟随系统。切换程序不修改进程环境，已经发出的任务保留原有选择。

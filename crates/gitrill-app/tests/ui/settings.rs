@@ -639,3 +639,75 @@ fn updates_and_about_work_offline_in_all_locales() {
         }
     }
 }
+
+#[test]
+fn date_settings_update_the_graph_and_details_without_reloading() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("demo");
+    init_repo_for_working_copy(&repo);
+    std::fs::write(repo.join("README.md"), "hello\n").unwrap();
+    run_git(&repo, &["add", "."]);
+    let status = Command::new("git")
+        .current_dir(&repo)
+        .env("GIT_COMMITTER_DATE", "2024-09-28T23:45:07+0530")
+        .env("GIT_AUTHOR_DATE", "2024-09-28T23:45:07+0530")
+        .args(["commit", "-qm", "fix(ui): 优化日期时间显示"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    for (w, height, theme, lang) in [
+        (900, 600, gitrill_ui::light(), "zh-CN"),
+        (1280, 800, gitrill_ui::dark(), "en-US"),
+        (1280, 800, gitrill_ui::light(), "zh-TW"),
+    ] {
+        cpui::i18n::set_language(lang);
+        let mut h = Harness::with(
+            cpui_test::Setup::new().size(w, height).theme(theme),
+            GitRillApp::for_test_open(repo.clone()),
+        );
+        assert!(wait_until(&mut h, |h| h
+            .find(Role::Label, "2024/09/28 23:45")
+            .is_some()));
+        let tr = |key| cpui::t!(key).to_string();
+        h.hover(Role::Label, "2024/09/28 23:45");
+        h.advance(Duration::from_millis(800));
+        h.frame();
+        assert!(!h.all(Role::Tooltip).is_empty());
+        h.click(Role::RadioButton, &tr("history-info"));
+        h.shortcut(Shortcut::command(','));
+        h.settle();
+        let combo = h
+            .all(Role::ComboBox)
+            .into_iter()
+            .find(|item| item.node.value().is_some_and(|v| v.ends_with("yyyy/MM/dd")))
+            .unwrap();
+        let at = combo.center();
+        h.click_at(at);
+        h.settle();
+        if w == 1280 {
+            assert_eq!(h.all(Role::ListBoxOption).len(), 11);
+        }
+        let option = h
+            .all(Role::ListBoxOption)
+            .into_iter()
+            .find(|item| item.name().is_some_and(|s| s.ends_with("dd.MM.yyyy")))
+            .unwrap();
+        h.click_at(option.center());
+        h.click(Role::CheckBox, &tr("settings-clock-24h"));
+        h.key(cpui::Key::Escape);
+        h.settle();
+        let graph = h.get(Role::Label, "28.09.2024 11:45 PM").rect();
+        let details = h.get(Role::Label, "28.09.2024 11:45:07 PM +0530").rect();
+        assert!(graph.y < details.y && graph.x + graph.w <= w as f32);
+        h.click(Role::Button, &tr("history-filter-button"));
+        h.click(Role::TextInput, &tr("history-filter-since"));
+        h.type_text("27.09.2024");
+        h.click(Role::Button, &tr("history-filter-apply"));
+        assert!(wait_until(&mut h, |h| h
+            .find(Role::Button, "27.09.2024")
+            .is_some()
+            && h.find(Role::Label, "28.09.2024 11:45 PM").is_some()));
+    }
+}

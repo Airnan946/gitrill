@@ -46,6 +46,7 @@ pub(super) fn show(
     pins: Option<&BTreeSet<String>>,
     events: &mut Actions,
     mode: &mut RepoMode,
+    dates: Dates,
 ) {
     let theme = ui.theme();
     ui.column().fill().children(|ui| {
@@ -239,6 +240,7 @@ pub(super) fn show(
                                     active,
                                     tree_indent(depth) + 15.,
                                 );
+                                dates.tooltip(ui, &response, &label, branch.committer_date);
                                 if sidebar::activated(ui, &response) {
                                     events.sidebar_action = Some(if active {
                                         SidebarAction::ClearFilter
@@ -374,6 +376,7 @@ pub(super) fn show(
                                     active,
                                     tree_indent(0) + 15.,
                                 );
+                                dates.tooltip(ui, &response, &tag.name, tag.creator_date);
                                 if sidebar::activated(ui, &response) {
                                     events.sidebar_action = Some(if active {
                                         SidebarAction::ClearFilter
@@ -517,6 +520,7 @@ pub(super) fn show(
                                     false,
                                     tree_indent(0) + 15.,
                                 );
+                                dates.tooltip(ui, &response, &label, stash.time);
                                 ui.context_menu(&response).children(|ui| {
                                     if ui.menu_item(t!("stash-apply")).icon(I::Download).clicked() {
                                         events.stash_op =

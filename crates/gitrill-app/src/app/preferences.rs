@@ -330,7 +330,13 @@ impl GitRillApp {
                     }
                     let (appearance, view, wrap) =
                         (appearance && general, view && !general, wrap && !general);
-                    if appearance || view || wrap {
+                    let dates = general
+                        && matches(
+                            display_filter,
+                            "settings-date-format",
+                            &["settings-clock-24h", "history-time"],
+                        );
+                    if appearance || dates || view || wrap {
                         found = true;
                         card(ui, "settings-display", |ui| {
                             if appearance {
@@ -349,6 +355,26 @@ impl GitRillApp {
                                         ui.set_appearance(appearance_to_cpui(self.appearance));
                                         save = true;
                                     }
+                                });
+                            }
+                            if dates {
+                                if appearance {
+                                    ui.separator();
+                                }
+                                setting_row(ui, "settings-date-format", |ui| {
+                                    let options =
+                                        Dates::new(&self.prefs).options(cpui::Date::today());
+                                    save |= gitrill_ui::theme::field(ui, |ui| {
+                                        ui.select(&mut self.prefs.date_format, &options)
+                                            .w(224)
+                                            .changed()
+                                    });
+                                    save |= ui
+                                        .checkbox(
+                                            &mut self.prefs.clock_24h,
+                                            t!("settings-clock-24h"),
+                                        )
+                                        .changed();
                                 });
                             }
                             if appearance && view {

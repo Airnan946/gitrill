@@ -700,17 +700,26 @@ pub(super) fn search(
     search_query: &mut String,
     search_method: &mut Option<CommitSearchMethod>,
     focus_search: bool,
+    dates: Dates,
     events: &mut refs::Actions,
 ) -> Search {
     let mut action = Search::default();
     let width = ui.available_width();
     ui.column().w_fill().px(10).py(8).gap(4).children(|ui| {
         ui.row().w_fill().gap(6).items_center().children(|ui| {
+            let filter_title = |filter: &FilterRef| {
+                if (filter.since.is_some() || filter.until.is_some())
+                    && let Some(display) = dates.filter_draft(filter).to_filter_ref()
+                {
+                    return clipped(&display.label, 20);
+                }
+                clipped(&filter.label, 20)
+            };
             let title = match &repo.view.source {
                 ViewSource::All => t!("history-all").to_string(),
-                ViewSource::Filter(filter) => clipped(&filter.label, 20),
+                ViewSource::Filter(filter) => filter_title(filter),
                 ViewSource::Search { .. } if repo.filter_ref.is_some() => {
-                    clipped(&repo.filter_ref.as_ref().unwrap().label, 20)
+                    filter_title(repo.filter_ref.as_ref().unwrap())
                 }
                 ViewSource::Search { query, .. } => {
                     clipped(&t!("repo-searching", query = query).to_string(), 20)

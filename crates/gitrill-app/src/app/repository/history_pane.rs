@@ -77,6 +77,7 @@ impl HistoryPane {
                 &mut controls.single_column,
                 &mut controls.wrap,
                 defaults,
+                controls.dates,
             );
         } else if controls.mode == RepoMode::History && commits.is_empty() {
             self.search = chrome::search(
@@ -85,6 +86,7 @@ impl HistoryPane {
                 &mut self.search_query,
                 &mut self.search_method,
                 focus_search,
+                controls.dates,
                 &mut controls.events,
             );
             ui.separator();
@@ -132,6 +134,7 @@ impl HistoryPane {
                             &mut self.search_query,
                             &mut self.search_method,
                             focus_search,
+                            controls.dates,
                             &mut controls.events,
                         );
 
@@ -153,7 +156,7 @@ impl HistoryPane {
                                     self.jump = Some(next);
                                 }
                             }
-                            history::header(ui, width);
+                            history::header(ui, width, controls.dates);
                             let more = if matches!(repo.view.source, ViewSource::All) {
                                 repo.history_more
                             } else {
@@ -196,6 +199,7 @@ impl HistoryPane {
                                         ui,
                                         commit,
                                         &graph_rows[commit_index],
+                                        controls.dates,
                                         width,
                                         selected_commit == Some(commit_index),
                                         repo.view.trace,
@@ -397,6 +401,7 @@ impl HistoryPane {
                         defaults,
                         &mut controls.single_column,
                         &mut controls.wrap,
+                        controls.dates,
                     );
                     if let Some(n) = result.parent {
                         self.new_selected = Some(n);

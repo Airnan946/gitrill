@@ -1,5 +1,5 @@
 //! Virtualized history table, with the topology pinned to the subject column.
-use crate::sidebar;
+use crate::{datetime::Dates, sidebar};
 use cpui::{Color, Font, Key, Rect, Sizing, Ui, t};
 use gitrill_model::{Commit, RefKind};
 use gitrill_ui::graph;
@@ -13,7 +13,7 @@ fn sha_width(width: f32) -> f32 {
     (width * 0.115).clamp(75., 124.)
 }
 
-pub fn header(ui: &mut Ui<'_>, width: f32) {
+pub fn header(ui: &mut Ui<'_>, width: f32, dates: Dates) {
     let theme = ui.theme();
     ui.row()
         .w_fill()
@@ -27,20 +27,18 @@ pub fn header(ui: &mut Ui<'_>, width: f32) {
                 .font_semibold()
                 .muted()
                 .w_fill();
-            if width >= 500. {
+            if width >= 580. {
                 ui.text(t!("repo-author"))
                     .font_semibold()
                     .muted()
                     .w(author_width(width));
             }
             ui.text("SHA").font_semibold().muted().w(sha_width(width));
-            if width >= 650. {
-                ui.text(t!("history-time"))
-                    .font_semibold()
-                    .muted()
-                    .text_sm()
-                    .w(56);
-            }
+            ui.text(t!("history-time"))
+                .font_semibold()
+                .muted()
+                .text_sm()
+                .w(dates.width());
         });
 }
 
@@ -60,6 +58,7 @@ pub fn row(
     ui: &mut Ui<'_>,
     commit: &Commit,
     g: &graph::GraphRow,
+    dates: Dates,
     width: f32,
     active: bool,
     trace: Option<usize>,
@@ -171,7 +170,7 @@ pub fn row(
                                 ui.tooltip(&subject, format_args!("{refs}\n{}", commit.subject));
                             }
                         }
-                        if width >= 500. {
+                        if width >= 580. {
                             author(ui, commit, width, picture);
                         }
                         ui.text(commit.short_sha())
@@ -179,12 +178,7 @@ pub fn row(
                             .muted()
                             .mono()
                             .w(sha_width(width));
-                        if width >= 650. {
-                            ui.text(commit.commit_date.get(11..16).unwrap_or_default())
-                                .muted()
-                                .text_sm()
-                                .w(56);
-                        }
+                        dates.commit_cell(ui, commit);
                         sidebar::activated(ui, &subject) || subject.secondary_clicked()
                     });
                 clicked || graph_clicked

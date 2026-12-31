@@ -71,6 +71,7 @@ impl Revisions {
         single: &mut bool,
         wrap: &mut bool,
         defaults: &GitDefaults,
+        dates: Dates,
     ) -> Option<inspector::OpenFile> {
         if mode == RepoMode::Stashes {
             let stashes = &repo.snapshot.stashes;
@@ -114,8 +115,21 @@ impl Revisions {
                     .show(|ui, n| {
                         let stash = &stashes[n];
                         let label = format!("{}   {}", stash.name, stash.subject());
-                        let response =
-                            sidebar::item(ui, &label, &label, I::Archive, self.stash == stash.sha);
+                        let response = ui.row().fill().gap(8).items_center().children(|ui| {
+                            let response = sidebar::item(
+                                ui,
+                                &label,
+                                &label,
+                                I::Archive,
+                                self.stash == stash.sha,
+                            );
+                            ui.text(dates.local(stash.time, false))
+                                .text_sm()
+                                .muted()
+                                .tabular_nums(true)
+                                .w(dates.width());
+                            response
+                        });
                         if sidebar::activated(ui, &response) || response.secondary_clicked() {
                             self.stash.clone_from(&stash.sha);
                         }

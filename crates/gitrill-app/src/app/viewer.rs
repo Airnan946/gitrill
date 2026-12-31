@@ -72,6 +72,7 @@ impl GitRillApp {
         let mut goto = false;
         let single = self.diff_single_column;
         let wrap = self.prefs.wrap_code;
+        let dates = Dates::new(&self.prefs);
         let size = (1060., 680.);
         let name = view.path.clone();
         let closed = chrome::wide_dialog(ui, key, &name, t!("viewer-title"), size, |ui| {
@@ -100,15 +101,21 @@ impl GitRillApp {
                     Tab::Diff => goto = view.show_diff(ui, self),
                     Tab::History => {
                         let target = view.target();
-                        jump = view.history.show(ui, target, self.git_defaults());
+                        jump = view.history.show(ui, target, self.git_defaults(), dates);
                     }
                     Tab::Blame | Tab::Lines if view.no_lines() => {
                         chrome::empty(ui, I::FileText, t!("viewer-no-lines"));
                     }
                     Tab::Blame => {
-                        jump = view.show_blame(ui, waker, self.git_defaults(), self.prefs.wrap_code)
+                        jump = view.show_blame(
+                            ui,
+                            waker,
+                            self.git_defaults(),
+                            self.prefs.wrap_code,
+                            dates,
+                        )
                     }
-                    Tab::Lines => jump = view.show_lines(ui, self.git_defaults()),
+                    Tab::Lines => jump = view.show_lines(ui, self.git_defaults(), dates),
                 });
             });
         });
@@ -260,7 +267,12 @@ impl Viewer {
         }
         goto
     }
-    fn show_lines(&mut self, ui: &mut Ui<'_>, defaults: GitDefaults) -> Option<String> {
+    fn show_lines(
+        &mut self,
+        ui: &mut Ui<'_>,
+        defaults: GitDefaults,
+        dates: Dates,
+    ) -> Option<String> {
         let mut show = self.lines.range.is_none();
         ui.row()
             .w_fill()
@@ -303,7 +315,7 @@ impl Viewer {
             }
         }
         let target = self.target();
-        self.lines.show(ui, target, defaults)
+        self.lines.show(ui, target, defaults, dates)
     }
     fn show_blame(
         &mut self,
@@ -311,6 +323,7 @@ impl Viewer {
         waker: &Waker,
         defaults: GitDefaults,
         wrap: bool,
+        dates: Dates,
     ) -> Option<String> {
         if matches!(self.blame, Read::Idle) {
             let (info, path, rev) = self.target();
@@ -357,7 +370,16 @@ impl Viewer {
                             {
                                 jump = Some(line.sha.clone());
                             }
-                            ui.text(&line.author).text_sm().muted().truncate().w(104);
+                            ui.text(&line.author)
+                                .text_sm()
+                                .muted()
+                                .truncate()
+                                .w(104)
+                                .tooltip(format_args!(
+                                    "{}\n{}",
+                                    line.author,
+                                    dates.local(line.author_time, true)
+                                ));
                             ui.vertical_separator();
                             if ui
                                 .button(line.line)
@@ -411,6 +433,7 @@ impl Timeline {
         ui: &mut Ui<'_>,
         target: (gitrill_git::RepoInfo, String, String),
         defaults: GitDefaults,
+        dates: Dates,
     ) -> Option<String> {
         const SIZE: usize = 200;
         self.next.poll();
@@ -466,10 +489,7 @@ impl Timeline {
                             .truncate()
                             .w(120);
                         ui.text(commit.short_sha()).muted().text_sm().mono().w(80);
-                        ui.text(commit.commit_date.get(..10).unwrap_or_default())
-                            .muted()
-                            .text_sm()
-                            .w(84);
+                        dates.commit_cell(ui, commit);
                     });
             });
         if more {
