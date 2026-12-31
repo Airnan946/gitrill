@@ -22,15 +22,36 @@ GitRill is a desktop Git client for macOS, Windows and Linux. Built in Rust with
 
 ## Build packages
 
-Run the [packaging workflow](../.github/workflows/packages.yml) manually or push a `v*` tag. It uploads separate x64 and ARM64 artifacts for each platform without publishing a release. Git must be installed separately.
+Run the [packaging workflow](../.github/workflows/packages.yml) manually to rehearse all six builds with a temporary metadata signature. Publication requires a protected stable tag on the main branch, successful regression checks, a matching production signing key and verification of every draft attachment. Production signing and GitHub publication still need validation. Git must be installed separately.
 
 | Platform | Formats | Local build |
 | --- | --- | --- |
-| Windows | Installer and portable ZIP | Install NSIS 3, run `cargo build --locked --release -p gitrill-app --bin gitrill`, then `python -B scripts/package.py windows target/release/gitrill.exe --installer` |
+| Windows | Installer and portable ZIP | Install NSIS 3 and the Rust MSVC target, then use the PowerShell commands below |
 | macOS | DMG and app ZIP | Install Xcode Command Line Tools and run `scripts/package-macos.sh`. Pass `arm64` or `x86_64` to select an installed Rust target |
 | Linux | AppImage, deb, rpm and tar.gz | On Debian or Ubuntu add `curl rpm squashfs-tools desktop-file-utils` to the build dependencies and run `scripts/package-linux.sh` |
 
-Extract the Windows portable ZIP into a writable folder. It stores preferences in the adjacent `data` directory. macOS builds use ad hoc signing by default. On Linux, run `./install.sh` from the extracted tar.gz for a user installation, or make the downloaded AppImage executable. Collect all six sets and their SHA-256 files under `target/package/` and run `python3 -B scripts/package.py check-set` to verify them.
+Windows packages link the C runtime statically. Run these commands in a separate PowerShell session. For ARM64, change the target to `aarch64-pc-windows-msvc`.
+
+```powershell
+$target = 'x86_64-pc-windows-msvc'
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
+cargo build --locked --release -p gitrill-app --bin gitrill --target $target
+if ($LASTEXITCODE -eq 0) {
+    python -B scripts/package.py windows "target/$target/release/gitrill.exe" --installer
+}
+```
+
+- Extract the Windows portable ZIP into a writable folder. It stores preferences in the adjacent `data` directory.
+- The macOS build is ad hoc signed and has no Apple notarization. Copy GitRill.app to Applications before opening it. If macOS cannot verify the developer, check the download source and SHA-256 first. Follow [Apple’s instructions](https://support.apple.com/guide/mac-help/mh40616/mac) to allow this app in System Settings → Privacy & Security. Stop if macOS reports damage or malware.
+- On Linux, run `./install.sh` from the extracted tar.gz for a user installation, or make the downloaded AppImage executable.
+
+Collect all six sets and their SHA-256 files in per-target directories under `target/package/v0.1.0/` and run `python3 -B scripts/package.py check-set` to verify them.
+
+## Software updates
+
+Open Settings → Software update to read the bilingual history offline. Release builds with a configured verification key check for updates at startup and hourly by default. Click the version in the status bar to check manually, then click the upgrade arrow to download and confirm the restart after verification. Automatic routing may use a third-party proxy when GitHub is unavailable. Choose GitHub only or turn off automatic checks in Settings.
+
+Local upgrade tests use temporary signing keys and a loopback server. Linux system packages require a compatible PackageKit backend and system authorization. If the installation cannot be identified, use the verified package path in Details. Finish Git tasks and save drafts before restarting.
 
 ## Run from source
 

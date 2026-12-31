@@ -22,15 +22,34 @@ GitRill 是一款面向 macOS、Windows 和 Linux 的桌面 Git 客户端，使�
 
 ## 构建安装包
 
-[桌面打包工作流](.github/workflows/packages.yml) 可手动运行，也会在推送 `v*` 标签时运行。每个平台分别构建 x64 和 ARM64，上传到本次工作流的构建产物，不会自动发布 Release。安装前请准备好 Git。
+手动运行[桌面打包工作流](.github/workflows/packages.yml)可演练六组构建和临时签名。只有受保护的正式版本标签通过主线、版本、回归和签名检查后，发布任务才会创建草稿、复核附件并发布到 GitHub Releases。生产签名和托管发布流程仍需验证。安装前请准备好 Git。
 
 | 平台 | 格式 | 本机构建 |
 | --- | --- | --- |
-| Windows | 安装程序、便携 ZIP | 安装 NSIS 3，执行 `cargo build --locked --release -p gitrill-app --bin gitrill` 和 `python -B scripts/package.py windows target/release/gitrill.exe --installer` |
+| Windows | 安装程序、便携 ZIP | 安装 NSIS 3 和对应的 Rust MSVC 目标，在 PowerShell 中执行下方命令 |
 | macOS | DMG、应用 ZIP | 安装 Xcode 命令行工具，执行 `scripts/package-macos.sh`。可指定 `arm64` 或 `x86_64`，需先安装对应的 Rust 目标 |
 | Linux | AppImage、deb、rpm、tar.gz | 除编译依赖外，在 Debian 或 Ubuntu 安装 `curl rpm squashfs-tools desktop-file-utils`，执行 `scripts/package-linux.sh` |
 
-Windows 便携版解压到可写目录，偏好保存在相邻的 `data` 目录。macOS 默认使用本地 ad hoc 签名。Linux 的 tar.gz 解压后运行 `./install.sh` 安装到当前用户目录，AppImage 下载后需赋予执行权限。将六组产物和对应的 SHA-256 文件汇总到 `target/package/` 后，运行 `python3 -B scripts/package.py check-set` 检查完整性。
+Windows 发布包静态链接 C 运行库。以下命令在单独的 PowerShell 窗口运行，ARM64 构建将目标改为 `aarch64-pc-windows-msvc`。
+
+```powershell
+$target = 'x86_64-pc-windows-msvc'
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
+cargo build --locked --release -p gitrill-app --bin gitrill --target $target
+if ($LASTEXITCODE -eq 0) {
+    python -B scripts/package.py windows "target/$target/release/gitrill.exe" --installer
+}
+```
+
+- Windows 便携版解压到可写目录，偏好保存在相邻的 `data` 目录。
+- macOS 使用本地 ad hoc 签名，未经过 Apple 公证。将 GitRill.app 复制到“应用程序”后启动。如果系统无法验证开发者，请先确认下载来源并核对 SHA-256，再按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在“系统设置 → 隐私与安全性”中仅允许此次打开。遇到损坏或恶意软件警告时请停止安装。
+- Linux 的 tar.gz 解压后运行 `./install.sh` 安装到当前用户目录，AppImage 下载后需赋予执行权限。
+
+将六组产物和对应的 SHA-256 文件按目标目录汇总到 `target/package/v0.1.0/` 后，运行 `python3 -B scripts/package.py check-set` 检查完整性。
+
+## 软件更新
+
+在「偏好设置 → 软件更新」查看版本、更新历史和下载线路。在配置了发布公钥的正式构建中，点击底部版本号可检查更新。出现升级箭头后点击下载，通过校验后再点击重启。默认启动时和每小时只检查版本。自动线路在 GitHub 请求失败时可能使用第三方代理。可选择仅 GitHub 或关闭自动检查。[安装限制和恢复](docs/features.md#软件更新)列出了需要手动处理的情况。
 
 ## 从源码运行
 
