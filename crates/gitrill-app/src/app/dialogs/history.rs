@@ -232,15 +232,15 @@ impl GitRillApp {
         chrome::dialog(ui, "history-filter", t!("history-filter-title"), |ui| {
             ui.column().w_fill().gap(6).children(|ui| {
                 ui.text(t!("history-filter-ref")).text_sm().muted();
-                ui.row().w_fill().items_center().gap(6).children(|ui| {
-                    gitrill_ui::theme::field(ui, |ui| {
-                        ui.text_input(&mut draft.revision)
-                            .w_fill()
-                            .placeholder(t!("history-filter-ref-placeholder"))
-                            .aria_label(t!("history-filter-ref"));
-                    });
+                repo_fields::picker_row(ui, |ui| {
+                    ui.text_input(&mut draft.revision)
+                        .unframed()
+                        .w_fill()
+                        .placeholder(t!("history-filter-ref-placeholder"))
+                        .aria_label(t!("history-filter-ref"));
                     let pick = ui
                         .button(t!("filter-pick"))
+                        .small()
                         .icon(I::ChevronDown)
                         .icon_only()
                         .ghost()

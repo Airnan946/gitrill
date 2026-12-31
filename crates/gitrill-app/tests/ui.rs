@@ -63,6 +63,21 @@ fn run_git(dir: &Path, args: &[&str]) {
     );
 }
 
+fn assert_inline_buttons(h: &mut Harness<GitRillApp>, field: &str, buttons: &[&str]) {
+    let input = h.get(Role::TextInput, field).rect();
+    let mut right = input.x + input.w;
+    for label in buttons {
+        let button = h.get(Role::Button, label).rect();
+        let gap = button.x - right;
+        let offset = button.y + button.h / 2. - (input.y + input.h / 2.);
+        assert!(
+            (0.0..=3.0).contains(&gap) && offset.abs() <= 1.,
+            "{label} should align with {field}, gap {gap}, offset {offset}"
+        );
+        right = button.x + button.w;
+    }
+}
+
 fn wait_until(
     harness: &mut Harness<GitRillApp>,
     mut condition: impl FnMut(&mut Harness<GitRillApp>) -> bool,

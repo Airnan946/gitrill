@@ -436,6 +436,11 @@ fn browse_pin_and_filter_branch_folders() {
     h.type_text("missing");
     h.frame();
     assert!(has_label(&mut h, "No matching references"));
+    assert_inline_buttons(
+        &mut h,
+        "Filter branches or tags",
+        &["Clear reference filter"],
+    );
     h.click(Role::Button, "Clear reference filter");
     h.frame();
     assert!(h.find(Role::Button, "○ feat/topic").is_none());

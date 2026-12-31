@@ -119,15 +119,15 @@ impl GitRillApp {
                                         ui.icon(I::Settings);
                                         ui.text(t!("repo-settings")).font_semibold();
                                     });
-                                let search = gitrill_ui::theme::field(ui, |ui| {
-                                    ui.text_input(&mut self.home.settings_query)
-                                        .icon(I::Search)
-                                        .placeholder(t!("settings-search"))
-                                        .aria_label(t!("settings-search"))
-                                        .clearable()
-                                        .autofocus()
-                                        .w_fill()
-                                        .response()
+                                let (search, _) = repo_fields::picker_row(ui, |ui| {
+                                    repo_fields::search_input(
+                                        ui,
+                                        &mut self.home.settings_query,
+                                        "settings-search",
+                                        "settings-search",
+                                        "search-clear-text",
+                                        true,
+                                    )
                                 });
                                 if ui.shortcut_pressed(customize::key(&self.prefs, 2)) {
                                     ui.focus(&search);

@@ -427,6 +427,10 @@ fn welcome_manages_favorites_groups_and_search() {
     h.shortcut(Shortcut::command('f'));
     h.type_text("missing-folder");
     assert!(h.find(Role::Button, "desknotes").is_none());
+    assert_inline_buttons(&mut h, "Search name or path", &["Clear search text"]);
+    h.click(Role::Button, "Clear search text");
+    h.frame();
+    assert!(h.find(Role::Button, "desknotes").is_some());
 }
 
 #[test]
@@ -466,6 +470,8 @@ fn welcome_folder_picker_retry_drop_and_selected_scan() {
     assert!(wait_until(&mut h, |h| h
         .find(Role::CheckBox, third.to_str().unwrap())
         .is_some()));
+    let (_, dialog) = h.click(Role::Button, "Choose folder").file_dialog.unwrap();
+    assert_eq!(dialog.kind, cpui::FileDialogKind::OpenFolder);
     h.click(Role::CheckBox, third.to_str().unwrap());
     h.click(Role::Button, "Add selected");
     h.frame();

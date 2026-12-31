@@ -320,14 +320,8 @@ impl GitRillApp {
         let panes = ui.row().fill().px(chrome::EDGE).gap(chrome::SPLIT);
         panes.children(|ui| {
             ui.column().w(width).h_fill().p(10).gap(2).children(|ui| {
-                let query = gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut self.home.query)
-                        .icon(I::Search)
-                        .aria_label(t!("library-search"))
-                        .placeholder(t!("library-search"))
-                        .clearable()
-                        .w_fill()
-                        .response()
+                let (query, _) = repo_fields::picker_row(ui, |ui| {
+                    repo_fields::search_input(ui, &mut self.home.query, "library-search", "library-search", "search-clear-text", false)
                 });
                 if std::mem::take(&mut self.focus_search) {
                     ui.focus(&query);
@@ -718,10 +712,12 @@ impl GitRillApp {
             let mut cancel = false;
             chrome::dialog(ui, "scan", t!("library-scan"), |ui| {
                 ui.column().w_fill().gap(12).children(|ui| {
-                    ui.row().w_fill().gap(6).items_center().children(|ui| {
+                    repo_fields::picker_row(ui, |ui| {
                         ui.text(self.home.scan_root.display())
+                            .text_sm()
                             .w_fill()
-                            .line_clamp(2);
+                            .line_clamp(2)
+                            .tooltip(self.home.scan_root.display());
                         if tool_button(ui, "create-browse", I::FolderOpen, false, false) {
                             ui.show_file_dialog(
                                 "scan-root",

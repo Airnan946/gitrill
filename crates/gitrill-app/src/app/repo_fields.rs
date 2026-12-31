@@ -1,4 +1,4 @@
-//! Shared controls and grouping for opening and cloning repositories.
+//! Shared repository input fields and workspace placement.
 use super::*;
 
 pub(super) fn row(ui: &mut Ui<'_>, label: impl std::fmt::Display, draw: impl FnOnce(&mut Ui<'_>)) {
@@ -24,6 +24,44 @@ pub(super) fn picker_row<R>(ui: &mut Ui<'_>, draw: impl FnOnce(&mut Ui<'_>) -> R
             .focus_within(|s| s.ring(1, t.accent))
             .children(draw)
     })
+}
+
+/// A search input and its optional clear button inside a picker row. Keep the
+/// clear action separate from typing so history can submit it without a delay.
+pub(super) fn search_input(
+    ui: &mut Ui<'_>,
+    query: &mut String,
+    label: &'static str,
+    placeholder: &'static str,
+    clear: &'static str,
+    autofocus: bool,
+) -> (cpui::Response, bool) {
+    // An unframed editor is only one line tall. Also focus it when clicking
+    // the vertical padding, without taking clicks from the adjacent buttons.
+    let height = ui.theme().control_height;
+    let (input, area) = ui
+        .row()
+        .w_fill()
+        .h(height)
+        .items_center()
+        .children_with_response(|ui| {
+            ui.text_input(query)
+                .unframed()
+                .icon(I::Search)
+                .aria_label(t!(label))
+                .placeholder(t!(placeholder))
+                .when(autofocus, |b| b.autofocus())
+                .w_fill()
+                .response()
+        });
+    let cleared = !query.is_empty() && tool_button(ui, clear, I::Close, false, false);
+    if cleared {
+        query.clear();
+    }
+    if cleared || area.clicked() {
+        ui.focus(&input);
+    }
+    (input, cleared)
 }
 
 pub(super) fn directory(

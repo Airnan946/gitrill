@@ -50,26 +50,15 @@ pub(super) fn show(
     let theme = ui.theme();
     ui.column().fill().children(|ui| {
         ui.row().w_fill().p(10).children(|ui| {
-            if gitrill_ui::theme::field(ui, |ui| {
-                ui.text_input(&mut outline.query)
-                    .icon(I::Search)
-                    .placeholder(if outline.focus == Some(SidebarSection::Stashes) {
-                        t!("repo-stashes")
-                    } else {
-                        t!("repo-find-ref")
-                    })
-                    .aria_label(if outline.focus == Some(SidebarSection::Stashes) {
-                        t!("repo-stashes")
-                    } else {
-                        t!("repo-find-ref")
-                    })
-                    .w_fill()
-                    .changed()
-            }) {
-                outline.rows.clear();
-            }
-            if !outline.query.is_empty() && tool_button(ui, "refs-clear", I::Close, false, false) {
-                outline.query.clear();
+            let key = if outline.focus == Some(SidebarSection::Stashes) {
+                "repo-stashes"
+            } else {
+                "repo-find-ref"
+            };
+            let (input, cleared) = repo_fields::picker_row(ui, |ui| {
+                repo_fields::search_input(ui, &mut outline.query, key, key, "refs-clear", false)
+            });
+            if input.changed() || cleared {
                 outline.rows.clear();
             }
         });

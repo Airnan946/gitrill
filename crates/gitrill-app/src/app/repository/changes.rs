@@ -4,30 +4,29 @@ impl WorkingPane {
     pub(super) fn changes(&mut self, ui: &mut Ui<'_>, repo: &OpenRepo, controls: &mut Controls) {
         let theme = ui.theme();
         ui.column().fill().bg(theme.surface).children(|ui| {
-            ui.row().w_fill().gap(4).p(6).items_center().children(|ui| {
-                if gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(&mut self.query)
-                        .icon(I::Search)
-                        .w_fill()
-                        .aria_label(t!("working-search"))
-                        .placeholder(t!("working-search"))
-                        .changed()
-                }) {
-                    self.sections = None;
-                }
-                if !self.query.is_empty() && tool_button(ui, "repo-clear", I::Close, false, false) {
-                    self.query.clear();
-                    self.sections = None;
-                }
-                let (key, icon, next) = if self.change_view == ChangeViewMode::List {
-                    ("changes-tree", I::ListTree, ChangeViewMode::Tree)
-                } else {
-                    ("changes-list", I::List, ChangeViewMode::List)
-                };
-                if tool_button(ui, key, icon, false, false) {
-                    self.change_view = next;
-                    self.sections = None;
-                }
+            ui.row().w_fill().p(6).children(|ui| {
+                repo_fields::picker_row(ui, |ui| {
+                    let (input, cleared) = repo_fields::search_input(
+                        ui,
+                        &mut self.query,
+                        "working-search",
+                        "working-search",
+                        "repo-clear",
+                        false,
+                    );
+                    if input.changed() || cleared {
+                        self.sections = None;
+                    }
+                    let (key, icon, next) = if self.change_view == ChangeViewMode::List {
+                        ("changes-tree", I::ListTree, ChangeViewMode::Tree)
+                    } else {
+                        ("changes-list", I::List, ChangeViewMode::List)
+                    };
+                    if tool_button(ui, key, icon, false, false) {
+                        self.change_view = next;
+                        self.sections = None;
+                    }
+                });
             });
             let changes = &repo.snapshot.changes;
             let rebuilding = self.sections.is_none();
@@ -239,20 +238,21 @@ impl WorkingPane {
                 .p(10)
                 .gap(8)
                 .children(|ui| {
-                    ui.row().w_fill().items_center().gap(4).children(|ui| {
+                    repo_fields::picker_row(ui, |ui| {
                         let mut summary = self
                             .commit_message
                             .lines()
                             .next()
                             .unwrap_or_default()
                             .to_string();
-                        if gitrill_ui::theme::field(ui, |ui| {
-                            ui.text_input(&mut summary)
-                                .w_fill()
-                                .aria_label(t!("commit-message-placeholder"))
-                                .placeholder(t!("commit-summary"))
-                                .changed()
-                        }) {
+                        if ui
+                            .text_input(&mut summary)
+                            .unframed()
+                            .w_fill()
+                            .aria_label(t!("commit-message-placeholder"))
+                            .placeholder(t!("commit-summary"))
+                            .changed()
+                        {
                             let end = self
                                 .commit_message
                                 .find('\n')

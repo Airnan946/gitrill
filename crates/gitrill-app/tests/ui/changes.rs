@@ -36,10 +36,12 @@ fn working_copy_stages_unstages_discards_and_commits() {
     harness.settle();
     let row = harness.get(Role::Button, "M file.txt").rect();
     assert_eq!(row.h, 24.);
-    let summary = harness.get(Role::TextInput, "Commit message").rect();
+    let body = harness
+        .get(Role::MultilineTextInput, "Description (optional)")
+        .rect();
     let all = harness.get(Role::Button, "Stage All").rect();
     // The editor and section header have 10 and 6 px padding respectively.
-    assert_eq!(row.x, summary.x - 6.);
+    assert_eq!(row.x, body.x - 6.);
     assert_eq!(row.x + row.w, all.x + all.w + 2.);
     let discard = harness.get(Role::Button, "Discard File file.txt").rect();
     let stage = harness.get(Role::Button, "Stage File file.txt").rect();
@@ -340,6 +342,20 @@ fn working_copy_switches_changes_list_and_tree() {
         }),
         "list mode should show the full change path"
     );
+    let field = "Filter changed files…";
+    assert_inline_buttons(&mut harness, field, &["Tree"]);
+    let toggle = harness.get(Role::Button, "Tree").rect();
+    let input = harness.get(Role::TextInput, field).rect();
+    harness.click_at((input.x + 12., input.y - 3.));
+    harness.type_text("missing");
+    harness.frame();
+    assert!(harness.find(Role::Button, "M src/app.txt").is_none());
+    assert_inline_buttons(&mut harness, field, &["Clear", "Tree"]);
+    assert_eq!(harness.get(Role::Button, "Tree").rect(), toggle);
+    harness.click(Role::Button, "Clear");
+    harness.frame();
+    assert_eq!(harness.focused().unwrap().name(), Some(field));
+    assert!(harness.find(Role::Button, "M src/app.txt").is_some());
     harness.click(Role::Button, "Tree");
     assert!(
         wait_until(&mut harness, |h| {
@@ -406,6 +422,19 @@ fn working_copy_prefills_commit_template() {
     assert_eq!(
         harness.get(Role::TextInput, "Commit message").node.value(),
         Some("Template subject")
+    );
+    let input = harness.get(Role::TextInput, "Commit message").rect();
+    let button = harness.get(Role::Button, "Type").rect();
+    let body = harness
+        .get(Role::MultilineTextInput, "Description (optional)")
+        .rect();
+    assert!(button.x >= input.x + input.w && button.x + button.w < body.x + body.w);
+    harness.click(Role::Button, "Type");
+    harness.click(Role::MenuItem, "feat");
+    harness.frame();
+    assert_eq!(
+        harness.get(Role::TextInput, "Commit message").node.value(),
+        Some("feat: Template subject")
     );
 }
 

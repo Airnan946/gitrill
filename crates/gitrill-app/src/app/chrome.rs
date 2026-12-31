@@ -710,7 +710,6 @@ pub(super) fn search(
                 false,
                 !repo.default_graph.iter().any(|r| r.head),
             );
-            ui.spacer();
             if (!matches!(repo.view.source, ViewSource::All) || search_method.is_some())
                 && ui
                     .button(t!("repo-clear"))
@@ -720,44 +719,48 @@ pub(super) fn search(
             {
                 action.clear = true;
             }
-            if !search_query.is_empty()
-                && tool_button(ui, "search-clear-text", I::Close, false, false)
-            {
-                search_query.clear();
-                action.submit = true;
-            }
             let mode = search_method.map(|m| t!(search_label(m)).to_string());
-            let extra = if mode.is_some() { 64. } else { 0. };
-            let input = ui.key("history-search-input", |ui| {
-                gitrill_ui::theme::field(ui, |ui| {
-                    ui.text_input(search_query)
-                        .w(((width - 416. - extra).min(width * 0.34)).clamp(72.0, 370.0))
-                        .icon(I::Search)
-                        .placeholder(if mode.is_some() || width < 800. {
-                            t!("repo-search-placeholder")
-                        } else {
-                            t!("search-any")
-                        })
-                        .aria_label(t!("repo-search-placeholder"))
-                        .response()
+            let placeholder = if mode.is_some() || width < 800. {
+                "repo-search-placeholder"
+            } else {
+                "search-any"
+            };
+            let draw_search = |ui: &mut Ui<'_>| {
+                let (input, cleared) = repo_fields::search_input(
+                    ui,
+                    search_query,
+                    "repo-search-placeholder",
+                    placeholder,
+                    "search-clear-text",
+                    false,
+                );
+                action.changed = input.changed();
+                action.focused = input.focused();
+                action.submit = cleared || input.submitted();
+                if focus_search {
+                    ui.focus(&input);
+                }
+                let menu = ui
+                    .button(mode.as_deref().unwrap_or(""))
+                    .aria_label(t!("search-mode"))
+                    .icon(I::ChevronDown)
+                    .ghost()
+                    .small()
+                    .when(mode.is_none(), |b| b.icon_only())
+                    .tooltip(t!("search-mode"))
+                    .response();
+                action.filter = tool_button(ui, "history-filter-button", I::Filter, false, false);
+                menu
+            };
+            let menu = ui.key("history-search-input", |ui| {
+                ui.row().w_fill().justify_end().children(|ui| {
+                    ui.row()
+                        .w_fill()
+                        .max_w(440)
+                        .children(|ui| repo_fields::picker_row(ui, draw_search))
                 })
             });
-            action.changed = input.changed();
-            action.focused = input.focused();
-            let submitted = input.submitted();
-            if focus_search {
-                ui.focus(&input);
-            }
             let methods = CommitSearchMethod::ALL.map(|m| (m, t!(search_label(m))));
-            let menu = ui
-                .button(mode.as_deref().unwrap_or(""))
-                .aria_label(t!("search-mode"))
-                .icon(I::ChevronDown)
-                .ghost()
-                .small()
-                .when(mode.is_none(), |b| b.icon_only())
-                .tooltip(t!("search-mode"))
-                .response();
             ui.dropdown_menu(&menu).children(|ui| {
                 if ui
                     .menu_item(t!("search-any"))
@@ -786,19 +789,6 @@ pub(super) fn search(
                     }
                 }
             });
-            if ui
-                .button(t!("history-filter-button"))
-                .icon(I::Filter)
-                .icon_only()
-                .ghost()
-                .tooltip(t!("history-filter-button"))
-                .clicked()
-            {
-                action.filter = true;
-            }
-            if submitted {
-                action.submit = true;
-            }
         });
         if let Some(error) = &repo.view.error {
             ui.alert(error.as_str()).danger();

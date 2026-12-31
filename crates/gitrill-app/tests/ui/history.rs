@@ -489,6 +489,11 @@ fn filters_history_with_multiple_conditions() {
         }),
         "filter dialog should open"
     );
+    assert_inline_buttons(
+        &mut harness,
+        "Branch / Tag / Revision",
+        &["Choose branch or tag"],
+    );
     harness.click(Role::TextInput, "Since");
     harness.type_text("2026-01-31");
     harness.click(Role::Button, "Cancel");
@@ -784,6 +789,14 @@ fn search_mode_changes_and_retries_keep_the_branch_until_explicit_reset() {
     submit(&mut h, "Shared");
     assert!(wait_until(&mut h, |h| scoped(h)
         && h.find(Role::Button, "Base commit").is_none()));
+    assert_inline_buttons(
+        &mut h,
+        "Search commits…",
+        &["Clear search text", "Search mode", "Filter…"],
+    );
+    h.click(Role::Button, "Clear search text");
+    assert!(wait_until(&mut h, |h| scoped(h)
+        && h.find(Role::Button, "Base commit").is_some()));
     submit(&mut h, "[");
     assert!(wait_until(&mut h, |h| h
         .find(Role::Button, "Retry")
