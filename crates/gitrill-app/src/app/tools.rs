@@ -2,8 +2,63 @@
 use super::*;
 use inspector::Read;
 
+impl ConflictPreview {
+    // Display-only placeholders never become part of the editable or staged bytes.
+    fn build(content: &str, hunks: &[conflict::ConflictHunk]) -> Self {
+        use std::fmt::Write;
+        let mut preview = Self::default();
+        let mut offset = 0;
+        let pending = t!("conflict-pending");
+        for (i, h) in hunks.iter().enumerate() {
+            preview.text.push_str(&content[offset..h.start]);
+            let start = preview.text.len();
+            write!(preview.text, "  ⟨ {pending} {} ⟩  ", i + 1).unwrap();
+            preview.pending.push(start..preview.text.len());
+            preview.text.push('\n');
+            offset = h.end;
+        }
+        preview.text.push_str(&content[offset..]);
+        preview
+    }
+}
+
 impl ConflictEditorDraft {
+    fn choose(&mut self, choice: ConflictChoice) {
+        let Some(hunk) = self.hunks.get(self.current) else {
+            return;
+        };
+        let old = self.content[hunk.start..hunk.end].to_owned();
+        let tail = self.content.len() - hunk.end;
+        if conflict::apply_choice_with_width(
+            &mut self.content,
+            self.current,
+            choice,
+            self.marker_width,
+        ) {
+            self.undo.push(ConflictUndo {
+                index: self.current,
+                replacement: hunk.start..self.content.len() - tail,
+                original: old,
+            });
+            let start = hunk.start;
+            self.update_markers();
+            self.current = self.current.min(self.hunks.len().saturating_sub(1));
+            self.reveal = Some(self.hunks.get(self.current).map_or(start, |h| h.start));
+        }
+    }
+
+    fn undo_choice(&mut self) {
+        if let Some(last) = self.undo.pop() {
+            self.content.replace_range(last.replacement, &last.original);
+            self.current = last.index;
+            self.show_base = false;
+            self.update_markers();
+            self.reveal = self.hunks.get(self.current).map(|h| h.start);
+        }
+    }
+
     fn update_markers(&mut self) {
+        self.preview = None;
         self.hunks = conflict::parse_conflicts_with_width(&self.content, self.marker_width);
         self.unresolved = !self.hunks.is_empty()
             || conflict::has_unresolved_markers_with_width(&self.content, self.marker_width);
@@ -259,6 +314,7 @@ impl GitRillApp {
         } else {
             ("conflict-ours", "conflict-theirs")
         };
+        let branch = self.active_repo().and_then(|r| r.snapshot.branch.clone());
         let Some(d) = self.conflict_editor.as_mut() else {
             ui.close_dialog(key);
             return;
@@ -274,6 +330,7 @@ impl GitRillApp {
                 || !input.stages.theirs_present;
             d.content = input.content.take().unwrap_or_default();
             d.update_markers();
+            d.reveal = d.hunks.first().map(|h| h.start);
         }
         let Read::Ready(input) = &d.input else {
             let mut close = false;
@@ -302,16 +359,17 @@ impl GitRillApp {
         let mut cancel = false;
         let mut save = false;
         let mut choice = None;
+        let mut undo = false;
         let mut wrap = self.prefs.wrap_code;
         let hunks = &d.hunks;
         d.current = d.current.min(hunks.len().saturating_sub(1));
-        let height = if d.choose_side { 310. } else { 590. };
+        let height = if d.choose_side { 310. } else { 720. };
         let closed = chrome::wide_dialog(
             ui,
             key,
             t!("conflict-title"),
             t!("conflict-title"),
-            (700., height),
+            (if d.choose_side { 700. } else { 980. }, height),
             |ui| {
                 chrome::tool_body(ui, |ui| {
                     ui.row()
@@ -321,46 +379,76 @@ impl GitRillApp {
                         .gap(8)
                         .children(|ui| {
                             ui.icon(I::FileCode);
-                            ui.text(&d.path).font_semibold().w_fill().truncate();
-                            if !d.choose_side {
-                                wrap_button(ui, &mut wrap);
-                                ui.text(format_args!(
-                                    "{} {}",
-                                    t!("conflict-remaining"),
-                                    hunks.len()
-                                ))
-                                .text_sm()
-                                .muted();
+                            ui.text(&d.path)
+                                .font_semibold()
+                                .w_fill()
+                                .truncate()
+                                .tooltip(&d.path);
+                            if d.choose_side {
+                                return;
                             }
-                            if hunks.len() > 1 {
-                                if tool_button(
-                                    ui,
-                                    "conflict-prev",
-                                    I::ChevronLeft,
-                                    false,
-                                    d.current == 0,
-                                ) {
+                            if !hunks.is_empty() {
+                                let before = d.current;
+                                if hunks.len() > 1
+                                    && tool_button(
+                                        ui,
+                                        "conflict-prev",
+                                        I::ChevronLeft,
+                                        false,
+                                        d.current == 0,
+                                    )
+                                {
                                     d.current -= 1;
                                 }
-                                ui.text(format_args!("{}/{}", d.current + 1, hunks.len()))
-                                    .text_sm();
-                                if tool_button(
-                                    ui,
-                                    "conflict-next",
-                                    I::ChevronRight,
-                                    false,
-                                    d.current + 1 >= hunks.len(),
-                                ) {
+                                ui.text(format_args!(
+                                    "{}  {} / {}",
+                                    t!("conflict-hunk"),
+                                    d.current + 1,
+                                    hunks.len()
+                                ))
+                                .text_sm();
+                                if hunks.len() > 1
+                                    && tool_button(
+                                        ui,
+                                        "conflict-next",
+                                        I::ChevronRight,
+                                        false,
+                                        d.current + 1 == hunks.len(),
+                                    )
+                                {
                                     d.current += 1;
                                 }
+                                if before != d.current {
+                                    d.reveal = Some(hunks[d.current].start);
+                                    d.show_base = false;
+                                }
                             }
+                            if input.stages.base.is_some()
+                                && ui
+                                    .button(if d.show_base {
+                                        t!("conflict-show-sides")
+                                    } else {
+                                        t!("conflict-base")
+                                    })
+                                    .small()
+                                    .ghost()
+                                    .clicked()
+                            {
+                                d.show_base ^= true;
+                            }
+                            wrap_button(ui, &mut wrap);
                         });
                     if d.choose_side {
                         let stages = &input.stages;
                         if !stages.ours_present || !stages.theirs_present {
                             ui.alert(t!("conflict-binary")).warning();
+                        } else {
+                            ui.text(t!("conflict-binary-pick")).muted().w_fill();
                         }
                         let side_label = |label: &str, present: bool| {
+                            if stages.ours_present && stages.theirs_present {
+                                return t!(label).to_string();
+                            }
                             format!(
                                 "{} ({})",
                                 t!(label),
@@ -394,89 +482,142 @@ impl GitRillApp {
                         ui.spacer();
                     } else {
                         let active = hunks.get(d.current);
-                        let stages = &input.stages;
-                        let base = stages.base.as_deref();
-                        let n = d.current + 1;
-                        let pane = (ui.window_size().1 * 0.19).clamp(100., 146.);
-                        let ours = active
-                            .map(|h| &d.content[h.ours.clone()])
-                            .or(stages.ours.as_deref())
-                            .unwrap_or("—");
-                        let theirs = active
-                            .map(|h| &d.content[h.theirs.clone()])
-                            .or(stages.theirs.as_deref())
-                            .unwrap_or("—");
-                        ui.column().w_fill().h(pane).gap(4).children(|ui| {
-                            if d.show_base
-                                && let Some(text) = base
-                            {
+                        let pane = (ui.window_size().1 * 0.26).clamp(136., 210.);
+                        let colors = gitrill_ui::code::conflict_colors(&ui.theme());
+                        if d.show_base
+                            && let Some(base) = input.stages.base.as_deref()
+                        {
+                            ui.column().w_fill().h(pane).gap(6).children(|ui| {
                                 ui.text(t!("conflict-read-base")).font_semibold();
-                                gitrill_ui::code::sources(ui, text, None, wrap);
-                                return;
-                            }
-                            ui.row().w_fill().h(32).gap(12).children(|ui| {
-                                for (label, action, side) in [
-                                    (ours_label, "conflict-use-ours", ConflictChoice::Ours),
-                                    (theirs_label, "conflict-use-theirs", ConflictChoice::Theirs),
-                                ] {
-                                    ui.row().fill().items_center().px(10).children(|ui| {
-                                        ui.text(t!(label)).font_semibold().w_fill().truncate();
-                                        if active.is_some()
-                                            && ui
-                                                .button(format_args!("{} #{n}", t!(action)))
-                                                .small()
-                                                .ghost()
-                                                .clicked()
-                                        {
-                                            choice = Some(side);
+                                gitrill_ui::code::sources(ui, base, None, wrap);
+                            });
+                        } else if let Some(h) = active {
+                            let label = |r: std::ops::Range<usize>| {
+                                d.content[r]
+                                    .get(d.marker_width..)
+                                    .unwrap_or_default()
+                                    .trim()
+                            };
+                            let left = label(h.start..h.ours.start);
+                            let left = if left == "HEAD" {
+                                branch.as_deref().unwrap_or(left)
+                            } else {
+                                left
+                            };
+                            let right = label(h.theirs.end..h.end);
+                            ui.column().w_fill().h(pane).gap(6).children(|ui| {
+                                ui.row()
+                                    .w_fill()
+                                    .h(24)
+                                    .gap(gitrill_ui::code::CONFLICT_GUTTER)
+                                    .items_center()
+                                    .children(|ui| {
+                                        for (title, name, ink) in [
+                                            (ours_label, left, colors[0]),
+                                            (theirs_label, right, colors[1]),
+                                        ] {
+                                            ui.row().w_fill().gap(8).items_center().children(
+                                                |ui| {
+                                                    ui.text(t!(title))
+                                                        .font_semibold()
+                                                        .text_color(ink);
+                                                    ui.text(name)
+                                                        .mono()
+                                                        .text_sm()
+                                                        .muted()
+                                                        .w_fill()
+                                                        .truncate()
+                                                        .tooltip(name);
+                                                },
+                                            );
                                         }
                                     });
-                                }
+                                let empty = t!("conflict-empty").to_string();
+                                let source = |r: std::ops::Range<usize>| {
+                                    if r.is_empty() {
+                                        empty.as_str()
+                                    } else {
+                                        &d.content[r]
+                                    }
+                                };
+                                ui.key((d.current, hunks.len()), |ui| {
+                                    gitrill_ui::code::conflict_sources(
+                                        ui,
+                                        source(h.ours.clone()),
+                                        source(h.theirs.clone()),
+                                        wrap,
+                                        |ui| {
+                                            choice = conflict_choices(ui, colors);
+                                        },
+                                    );
+                                });
                             });
-                            ui.key((n, hunks.len()), |ui| {
-                                gitrill_ui::code::sources(ui, ours, Some(theirs), wrap)
-                            });
-                        });
+                        }
                         ui.row()
                             .w_fill()
-                            .h(32)
-                            .gap(8)
+                            .h(28)
+                            .gap(10)
                             .items_center()
                             .children(|ui| {
                                 ui.text(t!("conflict-result")).font_semibold();
-                                if base.is_some()
-                                    && ui
-                                        .button(if d.show_base {
-                                            t!("conflict-show-sides")
-                                        } else {
-                                            t!("conflict-base")
-                                        })
-                                        .small()
-                                        .ghost()
-                                        .clicked()
-                                {
-                                    d.show_base = !d.show_base;
+                                if !d.unresolved {
+                                    ui.icon(I::Check).size(14).text_color(colors[1]);
+                                    ui.text(t!("conflict-ready")).text_sm().muted();
+                                } else if let Some(h) = active {
+                                    let label = if d.manual {
+                                        "conflict-preview"
+                                    } else {
+                                        "conflict-manual"
+                                    };
+                                    if ui.button(t!(label)).small().ghost().clicked() {
+                                        d.manual ^= true;
+                                        d.reveal = Some(h.start);
+                                    }
                                 }
                                 ui.spacer();
-                                if !d.show_base
-                                    && active.is_some()
-                                    && ui
-                                        .button(format_args!("{} #{n}", t!("conflict-use-both")))
+                                if !d.undo.is_empty() {
+                                    undo = ui
+                                        .button(t!("conflict-undo"))
+                                        .icon(I::Undo)
+                                        .small()
                                         .ghost()
-                                        .clicked()
-                                {
-                                    choice = Some(ConflictChoice::Both);
+                                        .clicked();
                                 }
                             });
-                        gitrill_ui::theme::field(ui, |ui| {
-                            let editor = ui
-                                .textarea(&mut d.content)
-                                .aria_label(t!("conflict-content"))
-                                .placeholder(t!("conflict-hint"))
-                                .w_fill()
-                                .h_fill()
-                                .mono();
-                            edited = if wrap { editor } else { editor.no_wrap() }.changed();
+                        let previewing = active.is_some() && !d.manual;
+                        let preview = previewing.then(|| {
+                            d.preview
+                                .get_or_insert_with(|| ConflictPreview::build(&d.content, hunks))
+                        });
+                        let (content, marker) = match preview {
+                            Some(p) => (&mut p.text, Some(p.pending[d.current].clone())),
+                            None => (&mut d.content, None),
+                        };
+                        ui.key(("merge-result", previewing), |ui| {
+                            gitrill_ui::theme::field(ui, |ui| {
+                                let pending = ui.theme().warning.alpha(0.22);
+                                let mut editor = ui
+                                    .textarea(content)
+                                    .aria_label(t!("conflict-content"))
+                                    .placeholder(t!("conflict-hint"))
+                                    .w_fill()
+                                    .h_fill()
+                                    .mono();
+                                if let Some(range) = &marker {
+                                    editor = editor.read_only().highlight(range.clone(), pending);
+                                } else if let Some(h) = active {
+                                    editor = editor
+                                        .highlight(h.ours.clone(), colors[0].alpha(0.19))
+                                        .highlight(h.theirs.clone(), colors[1].alpha(0.19));
+                                }
+                                let response =
+                                    if wrap { editor } else { editor.no_wrap() }.response();
+                                edited = !previewing && response.changed();
+                                if let Some(at) = d.reveal.take() {
+                                    let pos = marker.map_or(at, |r| r.start);
+                                    ui.select_text(&response, pos..pos);
+                                }
+                            });
                         });
                     }
                     let unresolved = if d.choose_side {
@@ -485,8 +626,15 @@ impl GitRillApp {
                         d.unresolved || edited
                     };
                     chrome::dialog_actions(ui, |ui| {
-                        if !d.choose_side && unresolved && hunks.is_empty() {
-                            ui.text(t!("conflict-markers")).text_sm().muted();
+                        if !d.choose_side {
+                            let hint = if !hunks.is_empty() && !d.manual {
+                                "conflict-guide"
+                            } else if unresolved && hunks.is_empty() {
+                                "conflict-markers"
+                            } else {
+                                "conflict-draft"
+                            };
+                            ui.text(t!(hint)).text_sm().muted().truncate();
                         }
                         ui.spacer();
                         cancel = ui.button(t!("action-cancel")).ghost().clicked();
@@ -499,12 +647,16 @@ impl GitRillApp {
                 });
             },
         );
-        if let Some(choice) = choice {
-            conflict::apply_choice_with_width(&mut d.content, d.current, choice, d.marker_width);
-            edited = true;
-        }
         if edited {
+            // Manual edits invalidate the offsets saved by earlier choices.
+            d.undo.clear();
             d.update_markers();
+        } else if undo {
+            d.undo_choice();
+        } else if let Some(choice) = choice {
+            d.choose(choice);
+        }
+        if edited || undo || choice.is_some() {
             ui.request_repaint();
         }
         if wrap != self.prefs.wrap_code {
@@ -796,4 +948,52 @@ impl GitRillApp {
             self.statistics = None;
         }
     }
+}
+
+fn conflict_choices(ui: &mut Ui<'_>, colors: [cpui::Color; 2]) -> Option<ConflictChoice> {
+    let theme = ui.theme();
+    let mut choice = None;
+    for (side, label, tip, ink) in [
+        (
+            ConflictChoice::Ours,
+            "conflict-use-ours",
+            "conflict-to-right",
+            colors[0],
+        ),
+        (
+            ConflictChoice::Theirs,
+            "conflict-use-theirs",
+            "conflict-to-left",
+            colors[1],
+        ),
+        (
+            ConflictChoice::Both,
+            "conflict-use-both",
+            "conflict-both-order",
+            theme.foreground,
+        ),
+    ] {
+        ui.with_theme(
+            cpui::Theme {
+                foreground: ink,
+                secondary: theme.surface.mix(ink, 0.11),
+                secondary_foreground: ink,
+                muted: theme.surface.mix(ink, 0.12),
+                control_height_sm: 28.,
+                ..theme
+            },
+            |ui| {
+                let button = ui.button(t!(label)).w_fill().small().tooltip(t!(tip));
+                let button = match side {
+                    ConflictChoice::Ours => button.icon_end(I::ArrowRight),
+                    ConflictChoice::Theirs => button.icon(I::ArrowLeft),
+                    ConflictChoice::Both => button.ghost(),
+                };
+                if button.clicked() {
+                    choice = Some(side);
+                }
+            },
+        );
+    }
+    choice
 }

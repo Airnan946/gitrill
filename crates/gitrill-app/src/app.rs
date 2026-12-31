@@ -369,11 +369,27 @@ struct InteractiveRebaseDraft {
 }
 
 #[derive(Default)]
+struct ConflictPreview {
+    text: String,
+    pending: Vec<std::ops::Range<usize>>,
+}
+
+struct ConflictUndo {
+    index: usize,
+    replacement: std::ops::Range<usize>,
+    original: String,
+}
+
+#[derive(Default)]
 struct ConflictEditorDraft {
     input: inspector::Read<gitrill_git::ConflictInput>,
     marker_width: usize,
     current: usize,
     show_base: bool,
+    undo: Vec<ConflictUndo>,
+    preview: Option<ConflictPreview>,
+    manual: bool,
+    reveal: Option<usize>,
     side: Option<ConflictSide>,
     path: String,
     content: String,

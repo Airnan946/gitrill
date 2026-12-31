@@ -49,7 +49,7 @@ Drag a repository folder into the window, or open, clone or create one from the 
 
 - **Find the source of a change.** Search by author, message, SHA, path or content. Jump from file history or blame to the commit graph.
 - **Review files.** Text diffs show three lines around each change. Click a folded row to reveal just that section or expand the entire file from the toolbar. Compare images side by side, slide a divider across them or overlay two versions. Inspect binary files in hex.
-- **Manage history.** Merge, rebase, cherry-pick or revert. When cherry-picking or reverting a merge, select the mainline parent and preview the changes. Resolve conflicts one block at a time and edit the result.
+- **Manage history.** Merge, rebase, cherry-pick or revert. When cherry-picking or reverting a merge, select the mainline parent and preview the changes. Keep the left, right or both sides of each conflict. Undo choices or edit the result before saving and staging.
 - **Sync with remotes.** Force pushes use an explicit `--force-with-lease`. If the remote branch differs from the expected state in the preview, Git refuses the push. Fetch and review the changes before retrying.
 
 Repository trust lasts for the current session by default. GitRill adds a path to Git’s global `safe.directory` configuration only when you explicitly choose to trust it permanently.

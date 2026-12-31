@@ -84,15 +84,15 @@ fn conflict_editor_resolves_and_stages_conflicted_file() {
     assert!(
         wait_until(&mut harness, |h| {
             h.find(Role::Dialog, "Resolve Conflict").is_some()
-                && h.find(Role::Button, "Use Theirs #1").is_some()
-                && h.find(Role::Button, "Base").is_some()
+                && h.find(Role::Button, "Keep right").is_some()
+                && h.find(Role::Button, "View common base").is_some()
                 && h.all(Role::Label)
                     .iter()
-                    .any(|label| label.name() == Some("Theirs"))
+                    .any(|label| label.name() == Some("Incoming"))
         }),
         "conflict editor should list the 3-way stages and conflict hunk"
     );
-    harness.click(Role::Button, "Base");
+    harness.click(Role::Button, "View common base");
     harness.frame();
     assert!(has_label(&mut harness, "Common base (read-only)"));
     let r = harness
@@ -101,21 +101,88 @@ fn conflict_editor_resolves_and_stages_conflicted_file() {
     assert!(r.h >= 140., "{r:?}");
     assert!(
         harness
-            .get(Role::Button, "Stage Resolved")
+            .get(Role::Button, "Save and stage")
             .node
             .is_disabled()
     );
-    harness.click(Role::Button, "Show versions");
+    harness.click(Role::Button, "Hide common base");
     harness.frame();
-    harness.click(Role::Button, "Use Theirs #1");
+    harness.settle();
+    assert!(
+        harness
+            .get(Role::MultilineTextInput, "Resolved Content")
+            .node
+            .value()
+            .unwrap()
+            .contains("Unresolved conflict 1")
+    );
+    harness.click(Role::Button, "Edit manually");
+    harness.settle();
+    assert!(
+        harness
+            .get(Role::MultilineTextInput, "Resolved Content")
+            .node
+            .value()
+            .unwrap()
+            .contains("<<<<<<<")
+    );
+    harness.click(Role::Button, "Back to preview");
+    harness.settle();
+    let left = harness.get(Role::Button, "Keep left").rect();
+    let right = harness.get(Role::Button, "Keep right").rect();
+    assert!((right.x - left.x).abs() < 1. && left.y + left.h <= right.y);
+    assert!((right.x + right.w * 0.5 - 450.).abs() < 2.);
+    let unresolved = std::fs::read_to_string(repo.join("conflict.txt")).unwrap();
+    harness.click(Role::Button, "Keep left");
+    harness.settle();
+    assert_eq!(
+        harness
+            .get(Role::MultilineTextInput, "Resolved Content")
+            .node
+            .value(),
+        Some("main\n")
+    );
+    harness.click(Role::Button, "Undo choice");
+    harness.settle();
+    harness.click(Role::Button, "Edit manually");
+    harness.settle();
+    assert_eq!(
+        harness
+            .get(Role::MultilineTextInput, "Resolved Content")
+            .node
+            .value(),
+        Some(unresolved.as_str())
+    );
+    harness.click(Role::Button, "Back to preview");
+    harness.click(Role::Button, "Keep both");
+    harness.settle();
+    assert_eq!(
+        harness
+            .get(Role::MultilineTextInput, "Resolved Content")
+            .node
+            .value(),
+        Some("main\nother\n")
+    );
+    harness.click(Role::Button, "Cancel");
+    assert_eq!(
+        std::fs::read_to_string(repo.join("conflict.txt")).unwrap(),
+        unresolved
+    );
+    assert!(!git_stdout(&repo, &["ls-files", "-u"]).is_empty());
+    harness.resize(1280, 800);
+    harness.click(Role::Button, "Resolve Conflict…");
+    assert!(wait_until(&mut harness, |h| h
+        .find(Role::Button, "Keep right")
+        .is_some()));
+    harness.click(Role::Button, "Keep right");
     assert!(
         wait_until(&mut harness, |h| {
-            h.find(Role::Button, "Use Theirs #1").is_none()
-                && h.find(Role::Button, "Stage Resolved").is_some()
+            h.find(Role::Button, "Keep right").is_none()
+                && h.find(Role::Button, "Save and stage").is_some()
         }),
         "choosing a side should remove the conflict marker"
     );
-    harness.click(Role::Button, "Stage Resolved");
+    harness.click(Role::Button, "Save and stage");
     assert!(
         wait_until(&mut harness, |h| {
             h.all(Role::Label)
@@ -773,4 +840,73 @@ fn reset_mode_is_exclusive_and_cancelling_hard_preserves_the_worktree() {
             );
         }
     }
+}
+
+#[test]
+fn conflict_navigation_keeps_choices_in_the_draft_until_staged() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("zh-CN");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    let version = |limit, restore| {
+        let content = format!(
+            "[search]\nlimit = {limit}\n\n[ui]\nlayout = \"compact\"\nfont_size = 14\nwrap = true\n\n[workspace]\nrestore_tabs = {restore}\n"
+        );
+        std::fs::write(repo.join("settings.toml"), content).unwrap();
+        run_git(&repo, &["add", "settings.toml"]);
+        run_git(&repo, &["commit", "-m", &format!("Limit {limit}")]);
+    };
+    version(10, "\"auto\"");
+    run_git(&repo, &["checkout", "-b", "feature/search"]);
+    version(30, "false");
+    run_git(&repo, &["checkout", "main"]);
+    version(15, "true");
+    let merge = Command::new("git")
+        .current_dir(&repo)
+        .args(["merge", "feature/search"])
+        .output()
+        .unwrap();
+    assert!(!merge.status.success());
+
+    let mut h = Harness::with(
+        cpui_test::Setup::new()
+            .size(1280, 800)
+            .theme(gitrill_ui::dark()),
+        GitRillApp::for_test_open(repo.clone()),
+    );
+    let local = cpui::t!("repo-mode-working").to_string();
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, &local)
+        .is_some()));
+    h.click(Role::Button, &local);
+    let resolve = cpui::t!("conflict-resolve").to_string();
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, &resolve)
+        .is_some()));
+    h.click(Role::Button, &resolve);
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "保留左侧")
+        .is_some()));
+    h.settle();
+    h.click(Role::Button, "下一个冲突");
+    h.settle();
+    h.click(Role::Button, "保留右侧");
+    h.settle();
+    assert!(h.get(Role::Button, "保存并暂存").node.is_disabled());
+    h.click(Role::Button, "保留左侧");
+    h.settle();
+    let result = h.get(Role::MultilineTextInput, "解决后的内容");
+    let result = result.node.value().unwrap();
+    assert!(result.contains("limit = 15") && result.contains("restore_tabs = false"));
+    assert!(!result.contains("待处理") && !result.contains("<<<<<<<"));
+    for _ in 0..2 {
+        h.click(Role::Button, "撤销上次选择");
+        h.settle();
+    }
+    assert!(h.find(Role::Button, "上一个冲突").is_some());
+    assert!(h.get(Role::Button, "保存并暂存").node.is_disabled());
+    h.click(Role::Button, &cpui::t!("action-cancel").to_string());
+    assert!(!git_stdout(&repo, &["ls-files", "-u"]).is_empty());
 }

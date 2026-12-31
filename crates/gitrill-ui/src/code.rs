@@ -267,6 +267,55 @@ impl View {
 
 /// Read-only conflict sources share a single virtual list, even when one is empty.
 pub fn sources(ui: &mut Ui<'_>, left: &str, right: Option<&str>, wrap: bool) {
+    source_list(ui, left, right, wrap, 12., [ui.theme().background; 2]);
+}
+
+pub const CONFLICT_GUTTER: f32 = 136.;
+
+pub fn conflict_colors(t: &cpui::Theme) -> [cpui::Color; 2] {
+    [
+        crate::theme::selection_ink(t),
+        crate::theme::readable(t.success, t.surface),
+    ]
+}
+
+/// Keep the controls fixed between the two sources while their text scrolls together.
+pub fn conflict_sources(
+    ui: &mut Ui<'_>,
+    left: &str,
+    right: &str,
+    wrap: bool,
+    controls: impl FnOnce(&mut Ui<'_>),
+) {
+    let gutter = CONFLICT_GUTTER;
+    ui.stack().fill().children(|ui| {
+        let t = ui.theme();
+        let backgrounds = conflict_colors(&t).map(|ink| t.surface.mix(ink, 0.11));
+        ui.row().fill().gap(gutter).children(|ui| {
+            for color in backgrounds {
+                ui.column().fill().rounded_md().bg(color).children(|_| {});
+            }
+        });
+        source_list(ui, left, Some(right), wrap, gutter, backgrounds);
+        ui.row().fill().justify_center().children(|ui| {
+            ui.column()
+                .w(gutter)
+                .h_fill()
+                .px(8)
+                .gap(6)
+                .children(controls);
+        });
+    });
+}
+
+fn source_list(
+    ui: &mut Ui<'_>,
+    left: &str,
+    right: Option<&str>,
+    wrap: bool,
+    gap: f32,
+    backgrounds: [cpui::Color; 2],
+) {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hasher = DefaultHasher::new();
     (left, right).hash(&mut hasher);
@@ -275,9 +324,8 @@ pub fn sources(ui: &mut Ui<'_>, left: &str, right: Option<&str>, wrap: bool) {
     let lines = [left, right.unwrap_or("")].map(|s| s.lines().collect::<Vec<_>>());
     let count = lines[0].len().max(lines[1].len());
     let text = |row: usize, side: usize| lines[side].get(row).copied();
-    let theme = ui.theme();
     ui.column().fill().gap(0).children(|ui| {
-        let width = (ui.available_width() - 12. * (columns - 1) as f32) / columns as f32 - 30.;
+        let width = (ui.available_width() - gap * (columns - 1) as f32) / columns as f32 - 30.;
         let view = View::new(ui, (id, 4), count, columns, width, wrap, text);
         let mut selection = crate::text_selection::TextSelection::begin(ui, id, 4, &view);
         let list = ui
@@ -285,9 +333,9 @@ pub fn sources(ui: &mut Ui<'_>, left: &str, right: Option<&str>, wrap: bool) {
             .row_height(24)
             .fill()
             .show(|ui, row| {
-                ui.row().fill().gap(12).children(|ui| {
-                    for side in 0..columns {
-                        ui.row().fill().px(10).bg(theme.background).children(|ui| {
+                ui.row().fill().gap(gap).children(|ui| {
+                    for (side, bg) in backgrounds.iter().enumerate().take(columns) {
+                        ui.row().fill().px(10).bg(*bg).children(|ui| {
                             selection.line(ui, row, side, text);
                         });
                     }
