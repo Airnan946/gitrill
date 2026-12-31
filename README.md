@@ -20,6 +20,18 @@ GitRill 是一款面向 macOS、Windows 和 Linux 的桌面 Git 客户端，使�
 - **管理分支**　合并、变基、摘取或还原提交。处理合并提交时可以[选择主线并预览差异](docs/features.md#合并提交的主线)。
 - **同步远端**　推送前核对来源和目标。强制推送使用显式租约，远端分支与预期不符时拒绝覆盖。
 
+## 构建安装包
+
+[桌面打包工作流](.github/workflows/packages.yml) 可手动运行，也会在推送 `v*` 标签时运行。每个平台分别构建 x64 和 ARM64，上传到本次工作流的构建产物，不会自动发布 Release。安装前请准备好 Git。
+
+| 平台 | 格式 | 本机构建 |
+| --- | --- | --- |
+| Windows | 安装程序、便携 ZIP | 安装 NSIS 3，执行 `cargo build --locked --release -p gitrill-app --bin gitrill` 和 `python -B scripts/package.py windows target/release/gitrill.exe --installer` |
+| macOS | DMG、应用 ZIP | 安装 Xcode 命令行工具，执行 `scripts/package-macos.sh`。可指定 `arm64` 或 `x86_64`，需先安装对应的 Rust 目标 |
+| Linux | AppImage、deb、rpm、tar.gz | 除编译依赖外，在 Debian 或 Ubuntu 安装 `curl rpm squashfs-tools desktop-file-utils`，执行 `scripts/package-linux.sh` |
+
+Windows 便携版解压到可写目录，偏好保存在相邻的 `data` 目录。macOS 默认使用本地 ad hoc 签名。Linux 的 tar.gz 解压后运行 `./install.sh` 安装到当前用户目录，AppImage 下载后需赋予执行权限。将六组产物和对应的 SHA-256 文件汇总到 `target/package/` 后，运行 `python3 -B scripts/package.py check-set` 检查完整性。
+
 ## 从源码运行
 
 需要 Rust 1.89 及以上版本、Cargo 和 Git 2.25.1 及以上版本。目标平台为 macOS 13+、Windows 10+ 和 Linux。

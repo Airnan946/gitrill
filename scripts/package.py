@@ -5,13 +5,47 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import stat
+import subprocess
 import tarfile
 import tempfile
 import zipfile
 
 import licenses
+
+
+FORMATS = {
+    "windows": ("-setup.exe", ".zip"),
+    "macOS": (".dmg", ".zip"),
+    "linux": (".AppImage", ".deb", ".rpm", ".tar.gz"),
+}
+TARGETS = [f"{platform}-{arch}" for platform in FORMATS
+           for arch in ("x86_64", "arm64" if platform == "macOS" else "aarch64")]
+
+
+def check_set(directory, version, targets):
+    count = 0
+    for target in targets:
+        platform, arch = target.split("-")
+        for suffix in FORMATS[platform]:
+            name = f"gitrill-{version}-{target}{suffix}"
+            path = directory / name
+            if not path.is_file() or not path.stat().st_size or path.is_symlink():
+                raise ValueError(f"Invalid or missing package: {name}")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if (directory / (name + ".sha256")).read_text().strip() != f"{digest}  {name}":
+                raise ValueError(f"Checksum mismatch: {name}")
+            if suffix in (".zip", ".tar.gz"):
+                verify(path, platform.lower())
+            if platform == "windows" and suffix == ".zip":
+                with zipfile.ZipFile(path) as bundle:
+                    if bundle.namelist().count("gitrill.portable") != 1 or bundle.read("gitrill.portable") != b"1\n":
+                        raise ValueError("Missing portable mode")
+                    with bundle.open("gitrill.exe") as stream:
+                        if windows_machine(stream) != arch:
+                            raise ValueError(f"Wrong Windows architecture: {name}")
+            count += 1
+    return count
 
 
 def stage(directory):
@@ -64,13 +98,17 @@ def verify(archive, platform):
 def windows_arch(binary):
     # Read the PE machine type so cross-builds never inherit the host architecture.
     with binary.open("rb") as stream:
-        if stream.read(2) != b"MZ":
-            raise ValueError("Expected a Windows executable")
-        stream.seek(0x3c)
-        stream.seek(int.from_bytes(stream.read(4), "little"))
-        if stream.read(4) != b"PE\0\0":
-            raise ValueError("Invalid PE header")
-        machine = int.from_bytes(stream.read(2), "little")
+        return windows_machine(stream)
+
+
+def windows_machine(stream):
+    if stream.read(2) != b"MZ":
+        raise ValueError("Expected a Windows executable")
+    stream.seek(0x3c)
+    stream.seek(int.from_bytes(stream.read(4), "little"))
+    if stream.read(4) != b"PE\0\0":
+        raise ValueError("Invalid PE header")
+    machine = int.from_bytes(stream.read(2), "little")
     names = {0x8664: "x86_64", 0xaa64: "aarch64", 0x14c: "i686"}
     if machine not in names:
         raise ValueError(f"Unknown PE machine type {machine:#x}")
@@ -133,6 +171,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("version")
+    commands.add_parser("check-set").add_argument("--target", choices=TARGETS)
     commands.add_parser("stage").add_argument("directory", type=Path)
     check = commands.add_parser("verify")
     check.add_argument("platform", choices=["linux", "macos", "windows"])
@@ -144,6 +183,10 @@ if __name__ == "__main__":
     try:
         if args.command == "version":
             print(licenses.check())
+        elif args.command == "check-set":
+            targets = [args.target] if args.target else TARGETS
+            count = check_set(licenses.ROOT / "target/package", licenses.check(), targets)
+            print(f"Verified {count} packages")
         elif args.command == "stage":
             stage(args.directory)
         elif args.command == "verify":

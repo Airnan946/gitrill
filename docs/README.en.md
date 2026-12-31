@@ -20,6 +20,18 @@ GitRill is a desktop Git client for macOS, Windows and Linux. Built in Rust with
 - **Manage branches.** Merge, rebase, cherry-pick or revert. When cherry-picking or reverting a merge, select the mainline parent and preview the changes before confirming.
 - **Sync with remotes.** Check the source and destination before pushing. Force pushes use an explicit lease and fail if the remote branch differs from the expected state.
 
+## Build packages
+
+Run the [packaging workflow](../.github/workflows/packages.yml) manually or push a `v*` tag. It uploads separate x64 and ARM64 artifacts for each platform without publishing a release. Git must be installed separately.
+
+| Platform | Formats | Local build |
+| --- | --- | --- |
+| Windows | Installer and portable ZIP | Install NSIS 3, run `cargo build --locked --release -p gitrill-app --bin gitrill`, then `python -B scripts/package.py windows target/release/gitrill.exe --installer` |
+| macOS | DMG and app ZIP | Install Xcode Command Line Tools and run `scripts/package-macos.sh`. Pass `arm64` or `x86_64` to select an installed Rust target |
+| Linux | AppImage, deb, rpm and tar.gz | On Debian or Ubuntu add `curl rpm squashfs-tools desktop-file-utils` to the build dependencies and run `scripts/package-linux.sh` |
+
+Extract the Windows portable ZIP into a writable folder. It stores preferences in the adjacent `data` directory. macOS builds use ad hoc signing by default. On Linux, run `./install.sh` from the extracted tar.gz for a user installation, or make the downloaded AppImage executable. Collect all six sets and their SHA-256 files under `target/package/` and run `python3 -B scripts/package.py check-set` to verify them.
+
 ## Run from source
 
 Use Rust 1.89 or later, Cargo and Git 2.25.1 or later. Target platforms are macOS 13+, Windows 10+ and Linux.

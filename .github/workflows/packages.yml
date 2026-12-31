@@ -1,0 +1,74 @@
+name: Desktop packages
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, platform: windows, arch: x86_64 }
+          - { runner: windows-11-arm, platform: windows, arch: aarch64 }
+          - { runner: macos-15-intel, platform: macOS, arch: x86_64 }
+          - { runner: macos-15, platform: macOS, arch: arm64 }
+          - { runner: ubuntu-22.04, platform: linux, arch: x86_64 }
+          - { runner: ubuntu-22.04-arm, platform: linux, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ARCH: ${{ matrix.arch }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc -vV
+      - name: Windows installer and portable application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          $target = "$env:ARCH-pc-windows-msvc"
+          rustup target add $target
+          if ($LASTEXITCODE -ne 0) { throw 'Missing target' }
+          cargo build --locked --release -p gitrill-app --bin gitrill --target $target
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          python -B scripts/package.py windows "target/$target/release/gitrill.exe" --installer
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+          ./scripts/verify-windows.ps1
+      - name: macOS disk image and application archive
+        if: runner.os == 'macOS'
+        run: |
+          scripts/package-macos.sh "$ARCH"
+          scripts/verify-macos.sh "$ARCH"
+          python3 -B scripts/smoke-macos.py
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm cpio squashfs-tools desktop-file-utils libfontconfig1-dev zlib1g-dev
+          scripts/package-linux.sh
+          scripts/verify-linux.sh "$ARCH"
+          sudo apt-get install -y ./target/package/*.deb
+          /usr/bin/gitrill --version
+          sudo apt-get remove -y gitrill
+      - name: Validate package set
+        shell: bash
+        env:
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+        run: '"$PYTHON" -B scripts/package.py check-set --target "$PLATFORM-$ARCH"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitrill-${{ matrix.platform }}-${{ matrix.arch }}
+          path: target/package/gitrill-*
+          if-no-files-found: error
+          compression-level: 0

@@ -23,6 +23,17 @@ class PackageTests(unittest.TestCase):
             "NOTICE", "LICENSE-APACHE", "THIRD-PARTY-LICENSES.md", "LICENSE-THIRD-PARTY.txt",
         })
 
+    def test_six_targets_have_sixteen_outputs(self):
+        self.assertEqual(len(set(package.TARGETS)), 6)
+        self.assertEqual(sum(len(package.FORMATS[t.split("-")[0]]) for t in package.TARGETS), 16)
+        with self.assertRaisesRegex(ValueError, "missing package"):
+            package.check_set(self.root, "0.1.0", ["macOS-arm64"])
+        path = self.root / "gitrill-0.1.0-macOS-arm64.dmg"
+        path.write_bytes(b"changed")
+        path.with_suffix(".dmg.sha256").write_text("invalid")
+        with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+            package.check_set(self.root, "0.1.0", ["macOS-arm64"])
+
     def archive(self, platform, files):
         if platform == "linux":
             name = "gitrill-0.1.0-linux-aarch64"
