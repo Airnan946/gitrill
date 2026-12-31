@@ -254,6 +254,10 @@ impl<'v> TextSelection<'v> {
         });
     }
 
+    pub(crate) fn has_selection(&self) -> bool {
+        self.span.is_some_and(|s| s.anchor != s.end)
+    }
+
     /// Returns whether the user is dragging or interacting with the copy menu.
     pub fn finish<'a>(
         &mut self,

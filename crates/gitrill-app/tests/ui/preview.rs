@@ -453,8 +453,13 @@ fn folded_diff_preserves_context_navigation_and_hunk_target() {
     h.click(Role::Button, "Expand entire file");
     h.settle();
     assert!(line(&h, 1) && line(&h, 14));
+    h.click(Role::Button, "Next Hunk");
+    h.settle();
+    assert!(h.find(Role::Label, "second").is_some());
+    h.click(Role::Button, "Prev Hunk");
+    h.settle();
+    assert!(h.find(Role::Label, "first").is_some());
     h.click(Role::Button, "Show changes with context");
-    h.click(Role::Button, "Hunk and line tools");
     h.click(Role::Button, "Go to Line…");
     h.click(Role::TextInput, "Line Number");
     h.type_text("35");
@@ -462,7 +467,6 @@ fn folded_diff_preserves_context_navigation_and_hunk_target() {
     h.settle();
     assert!(wait_until(&mut h, |h| line(h, 35)));
     h.click(Role::Button, "Show changes with context");
-    h.click(Role::Button, "Hunk and line tools");
     h.click(Role::Button, "Split");
     h.settle();
     h.hover(Role::Label, "second");

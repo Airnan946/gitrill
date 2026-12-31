@@ -19,6 +19,13 @@ pub(super) struct Navigation {
 }
 
 impl GitRillApp {
+    pub(super) fn repo_dialog_open(&self, ui: &Ui<'_>) -> bool {
+        self.navigation
+            .dialogs
+            .keys()
+            .any(|key| ui.is_dialog_open(key))
+    }
+
     pub(super) fn show_repo(&mut self, index: usize) {
         self.navigation.destination = None;
         self.active_repo = Some(index);

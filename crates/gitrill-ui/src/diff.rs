@@ -126,7 +126,7 @@ pub fn preview(
     selected: &mut BTreeSet<usize>,
     options: Options<'_>,
 ) -> Response {
-    preview_with_hunks(ui, diff, selected, options, &[]).0
+    preview_with_hunks(ui, diff, selected, options, &[]).list
 }
 
 /// Index in the supplied change blocks and the first visible row of that block.
@@ -135,13 +135,21 @@ pub struct HoveredHunk {
     pub anchor: Rect,
 }
 
+pub struct PreviewResponse {
+    pub list: Response,
+    pub hover: Option<HoveredHunk>,
+    /// Text selection owns the context menu until cleared.
+    pub text_active: bool,
+}
+
 pub fn preview_with_hunks(
     ui: &mut Ui<'_>,
     diff: &Diff,
     selected: &mut BTreeSet<usize>,
     options: Options<'_>,
     blocks: &[Vec<usize>],
-) -> (Response, Option<HoveredHunk>) {
+) -> PreviewResponse {
+    let mut text_active = false;
     let mut hover = None;
     let Options {
         folds,
@@ -187,9 +195,10 @@ pub fn preview_with_hunks(
     let mut toggled = None;
     let response = ui.column().fill().gap(0).children(|ui| {
         let id = (document, columns + folds.revision() * 4);
-        let hover_key = ("hover-hunk", id);
-        let previous_hover = ui.local(hover_key, || None::<usize>);
-        let pointed = previous_hover.and_then(|i| blocks.get(i));
+        let hover_key = ("diff-hover", id);
+        let previous_hover = ui.local(hover_key, || (None::<usize>, None::<usize>));
+        let (hovered_line, hovered_block) = previous_hover;
+        let pointed = hovered_block.and_then(|i| blocks.get(i));
         let available =
             ui.available_width() - if map { 14. } else { 0. } - if selectable { 25. } else { 0. };
         // 2x6 padding, 36 line number, 10 sign, 2x6 gaps and scrollbar clearance.
@@ -262,20 +271,11 @@ pub fn preview_with_hunks(
                             ui.row().fill().gap(1).children(|ui| {
                                 if selectable {
                                     if first && row.kind != DiffRowKind::Context {
-                                        let toggle = if selected.contains(&index) {
-                                            ui.button("✓")
-                                                .aria_label(cpui::t!("diff-unselect-line"))
-                                                .primary()
-                                                .small()
-                                                .w(24)
-                                        } else {
-                                            ui.button("□")
-                                                .aria_label(cpui::t!("diff-select-line"))
-                                                .ghost()
-                                                .small()
-                                                .w(24)
-                                        };
-                                        if toggle.clicked() {
+                                        if change_checkbox(
+                                            ui,
+                                            selected.contains(&index),
+                                            hovered_line == Some(n),
+                                        ) {
                                             toggled = Some(index);
                                         }
                                     } else {
@@ -321,7 +321,11 @@ pub fn preview_with_hunks(
                                     } else {
                                         ("+", theme.success, palette.added_bg)
                                     };
-                                    if highlighted.is_some_and(|rows| rows.contains(&index)) {
+                                    if selectable && selected.contains(&index) {
+                                        bg = bg.mix(theme.accent, 0.26);
+                                    } else if highlighted
+                                        .is_some_and(|rows| rows.binary_search(&index).is_ok())
+                                    {
                                         bg = bg.mix(theme.accent, 0.09);
                                     }
                                     if pointed
@@ -394,7 +398,10 @@ pub fn preview_with_hunks(
                 list
             })
         });
-        if !blocks.is_empty()
+        // Track the displayed line separately from the block. Unified replacements
+        // have two display lines, and checked rows suppress only the block toolbar.
+        let mut line_hover = None;
+        if (selectable || !blocks.is_empty())
             && let Some((x, y)) = ui.input().pointer
         {
             let rect = list.rect();
@@ -403,24 +410,33 @@ pub fn preview_with_hunks(
                 let visual = top + ((y - rect.y + offset) / ROW_HEIGHT).floor() as usize;
                 if visual < layout.len()
                     && let Ok((row, _)) = source(layout.line(visual), 0)
-                    && let Some(index) = block_at(blocks, row)
-                    && let Some(line) = block_start(diff, blocks[index][0], single)
-                        .and_then(|line| rows.visible(line))
                 {
-                    let dy = layout.first(line).saturating_sub(top) as f32 * ROW_HEIGHT - offset;
-                    let anchor = Rect::new(rect.x, rect.y + dy.max(0.), rect.w, ROW_HEIGHT);
-                    if dy + ROW_HEIGHT <= rect.h {
-                        hover = Some(HoveredHunk { index, anchor });
+                    if selectable && diff.rows[row].kind != DiffRowKind::Context {
+                        line_hover = Some(layout.line(visual));
+                    }
+                    if (!selectable || selected.is_empty())
+                        && let Some(index) = block_at(blocks, row)
+                        && let Some(line) = block_start(diff, blocks[index][0], single)
+                            .and_then(|line| rows.visible(line))
+                    {
+                        let dy =
+                            layout.first(line).saturating_sub(top) as f32 * ROW_HEIGHT - offset;
+                        let anchor = Rect::new(rect.x, rect.y + dy.max(0.), rect.w, ROW_HEIGHT);
+                        if dy + ROW_HEIGHT <= rect.h {
+                            hover = Some(HoveredHunk { index, anchor });
+                        }
                     }
                 }
             }
         }
-        let current_hover = hover.as_ref().map(|h| h.index);
+        let current_hover = (line_hover, hover.as_ref().map(|h| h.index));
         if previous_hover != current_hover {
-            ui.local_mut(hover_key, || None::<usize>, |s| *s = current_hover);
+            ui.local_mut(hover_key, || (None, None), |s| *s = current_hover);
             ui.request_repaint();
         }
-        if selection.finish(ui, &list, text) {
+        let interacting = selection.finish(ui, &list, text);
+        text_active = interacting || selection.has_selection();
+        if interacting {
             // Keep the range tint but never overlay text or the copy command.
             hover = None;
         }
@@ -443,10 +459,41 @@ pub fn preview_with_hunks(
     {
         selected.insert(index);
     }
-    (response, hover)
+    PreviewResponse {
+        list: response,
+        hover,
+        text_active,
+    }
 }
 
-fn block_start(diff: &Diff, start: usize, single: bool) -> Option<usize> {
+// Retain the gutter width and keyboard navigation even when the box is hidden.
+fn change_checkbox(ui: &mut Ui<'_>, mut checked: bool, hovered: bool) -> bool {
+    let label = if checked {
+        cpui::t!("diff-unselect-line")
+    } else {
+        cpui::t!("diff-select-line")
+    };
+    ui.row()
+        .w(24)
+        .h_fill()
+        .items_center()
+        .px(4)
+        .opacity(if checked || hovered { 1. } else { 0. })
+        .focus_within(|s| s.opacity(1.))
+        .children(|ui| {
+            let toggle = ui
+                .checkbox(&mut checked, "")
+                .aria_label(&label)
+                .tooltip(&label)
+                .response();
+            if toggle.clicked() && !checked {
+                ui.clear_focus();
+            }
+            toggle.changed()
+        })
+}
+
+pub fn block_start(diff: &Diff, start: usize, single: bool) -> Option<usize> {
     if !single {
         return Some(start);
     }

@@ -1,5 +1,11 @@
 use super::*;
 
+fn has_change_toggle(h: &Harness<GitRillApp>) -> bool {
+    h.all(Role::CheckBox)
+        .iter()
+        .any(|e| e.name() == Some("Select change"))
+}
+
 #[test]
 fn working_copy_stages_unstages_discards_and_commits() {
     let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -24,11 +30,9 @@ fn working_copy_stages_unstages_discards_and_commits() {
     );
 
     harness.click(Role::Button, "Local Changes");
-    harness.click(Role::Button, "Hunk and line tools");
     assert!(
         wait_until(&mut harness, |h| {
-            h.find(Role::Button, "Stage File").is_some()
-                && h.find(Role::Button, "Stage Hunk").is_some()
+            h.find(Role::Button, "Stage File").is_some() && has_change_toggle(h)
         }),
         "working copy should select the change and load its diff"
     );
@@ -88,8 +92,7 @@ fn working_copy_stages_unstages_discards_and_commits() {
     std::fs::write(repo.join("file.txt"), "one\nthree\n").unwrap();
     assert!(
         wait_until(&mut harness, |h| {
-            h.find(Role::Button, "Stage File").is_some()
-                && h.find(Role::Button, "Stage Hunk").is_some()
+            h.find(Role::Button, "Stage File").is_some() && has_change_toggle(h)
         }),
         "watcher should refresh the modified file and its diff"
     );
@@ -158,11 +161,9 @@ fn working_copy_jumps_to_line_in_diff() {
         "repository should load"
     );
     harness.click(Role::Button, "Local Changes");
-    harness.click(Role::Button, "Hunk and line tools");
     assert!(
         wait_until(&mut harness, |h| {
-            h.find(Role::Button, "Stage Hunk").is_some()
-                && h.find(Role::Button, "Go to Line…").is_some()
+            has_change_toggle(h) && h.find(Role::Button, "Go to Line…").is_some()
         }),
         "working copy diff should load"
     );
@@ -176,7 +177,9 @@ fn working_copy_jumps_to_line_in_diff() {
             .any(|label| label.name() == Some("unique marker line")),
         "far diff row should start outside the viewport"
     );
-    harness.click(Role::Button, "Go to Line…");
+    assert!(harness.find(Role::Button, "Hunk and line tools").is_none());
+    assert!(harness.find(Role::Button, "Next Hunk").is_none());
+    harness.shortcut(Shortcut::command('g'));
     assert!(
         wait_until(&mut harness, |h| {
             h.find(Role::Dialog, "Go to Line").is_some()
@@ -220,11 +223,10 @@ fn working_copy_stages_a_selected_hunk() {
         "repository should load"
     );
     harness.click(Role::Button, "Local Changes");
-    harness.click(Role::Button, "Hunk and line tools");
     assert!(
         wait_until(&mut harness, |h| {
-            h.find(Role::Label, "Hunk: 1/2").is_some()
-                && h.find(Role::Button, "Stage Hunk").is_some()
+            h.find(Role::Label, "1/2").is_some()
+                && has_change_toggle(h)
                 && h.find(Role::Button, "Split").is_some()
         }),
         "two change blocks should load in the unstaged diff"
@@ -232,10 +234,17 @@ fn working_copy_stages_a_selected_hunk() {
     harness.click(Role::Button, "Split");
     harness.click(Role::Button, "Unified");
     harness.frame();
-    harness.click(Role::Button, "Stage Hunk");
+    harness.settle();
+    harness.click(Role::Button, "Next Hunk");
+    harness.settle();
+    assert!(harness.find(Role::Label, "2/2").is_some());
+    harness.click(Role::Button, "Prev Hunk");
+    harness.hover(Role::Label, "A");
+    harness.settle();
+    harness.click(Role::Button, "Stage");
     assert!(
         wait_until(&mut harness, |h| {
-            h.find(Role::Label, "Hunk: 1/1").is_some()
+            h.find(Role::Button, "Next Hunk").is_none()
                 && git_stdout(&repo, &["show", ":file.txt"]) == "A\nb\nc\n"
         }),
         "only the first hunk should be staged, leaving the second unstaged"
@@ -269,11 +278,9 @@ fn working_copy_context_menu_acts_on_selected_change() {
         "repository should load"
     );
     harness.click(Role::Button, "Local Changes");
-    harness.click(Role::Button, "Hunk and line tools");
     assert!(
         wait_until(&mut harness, |h| {
-            h.find(Role::Button, "M file.txt").is_some()
-                && h.find(Role::Button, "Stage Hunk").is_some()
+            h.find(Role::Button, "M file.txt").is_some() && has_change_toggle(h)
         }),
         "working copy diff should load"
     );
@@ -336,12 +343,11 @@ fn working_copy_switches_changes_list_and_tree() {
         "repository should load"
     );
     harness.click(Role::Button, "Local Changes");
-    harness.click(Role::Button, "Hunk and line tools");
     assert!(
         wait_until(&mut harness, |h| {
             h.find(Role::Button, "M src/app.txt").is_some()
                 && h.find(Role::Button, "Tree").is_some()
-                && h.find(Role::Button, "Stage Hunk").is_some()
+                && has_change_toggle(h)
         }),
         "list mode should show the full change path"
     );
@@ -454,6 +460,7 @@ fn stage_and_unstage_all_in_partial_working_copy() {
     std::fs::write(repo.join("base.txt"), "unstaged\n").unwrap();
     std::fs::write(repo.join("new.txt"), "new\n").unwrap();
     let mut h = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    h.resize(1280, 800);
     assert!(wait_until(&mut h, |h| h
         .find(Role::Button, "Local Changes")
         .is_some()));
@@ -657,10 +664,7 @@ fn working_copy_reloads_hidden_diff_and_rejects_stale_hunk() {
         .find(Role::Button, "base commit")
         .is_some()));
     h.click(Role::Button, "Local Changes");
-    h.click(Role::Button, "Hunk and line tools");
-    assert!(wait_until(&mut h, |h| h
-        .find(Role::Button, "Stage Hunk")
-        .is_some()));
+    assert!(wait_until(&mut h, |h| has_change_toggle(h)));
     h.click(Role::Button, "History");
     std::fs::write(&file, "fresh edit\n").unwrap();
     run_git(&repo, &["commit", "--allow-empty", "-m", "new snapshot"]);
@@ -673,9 +677,13 @@ fn working_copy_reloads_hidden_diff_and_rejects_stale_hunk() {
         .all(Role::Label)
         .iter()
         .any(|l| l.name() == Some("fresh edit"))
-        && h.find(Role::Button, "Stage Hunk").is_some()));
+        && has_change_toggle(h)));
+    h.hover(Role::Label, "fresh edit");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Stage")
+        .is_some()));
     std::fs::write(&file, "later edit\n").unwrap();
-    h.click(Role::Button, "Stage Hunk");
+    h.click(Role::Button, "Stage");
     assert!(wait_until(&mut h, |h| h.all(Role::Label).iter().any(|l| l
         .name()
         .is_some_and(|s| s.contains("select lines again")))));
@@ -714,7 +722,7 @@ fn filter_invalidates_preview_and_scopes_writes() {
     h.type_text("b.txt");
     h.settle();
     assert!(has_label(&mut h, "1 / 2"));
-    for button in ["Stage File", "Discard File", "Stage Hunk"] {
+    for button in ["Stage File", "Discard File", "Go to Line…"] {
         assert!(h.find(Role::Button, button).is_none());
     }
     h.type_text("-none");
@@ -961,5 +969,196 @@ fn clean_working_copy_has_one_centered_message_and_a_history_action() {
             h.click(Role::Button, back);
             assert!(h.find(Role::Button, "Empty commit").is_some());
         }
+    }
+}
+
+#[test]
+fn checked_lines_use_the_floating_bar_and_context_menu() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    let file = repo.join("file.txt");
+    std::fs::write(&file, "base\n").unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Base"]);
+    std::fs::write(&file, "base\nalpha\nbravo\ncharlie\n").unwrap();
+    let mut h = Harness::with(
+        cpui_test::Setup::new()
+            .size(900, 600)
+            .theme(gitrill_ui::dark()),
+        GitRillApp::for_test_open(repo.clone()),
+    );
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Base")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| has_label(h, "charlie")));
+    let check = |h: &mut Harness<GitRillApp>, line: &str| {
+        let (_, y) = h.get(Role::Label, line).center();
+        let at = h
+            .all(Role::CheckBox)
+            .into_iter()
+            .find(|e| e.name() == Some("Select change") && (e.center().1 - y).abs() < 4.)
+            .unwrap()
+            .center();
+        h.click_at(at);
+        h.settle();
+    };
+    check(&mut h, "alpha");
+    check(&mut h, "charlie");
+    assert!(h.find(Role::Button, "Stage").is_none());
+    h.resize(1280, 800);
+    cpui::i18n::set_language("zh-CN");
+    h.settle();
+    let line_actions = h.get(Role::Button, "暂存所选行").rect();
+    assert!(line_actions.y > h.get(Role::Label, "charlie").rect().y);
+    assert!(h.get(Role::Button, "清除选行").rect().x < 1280.);
+    cpui::i18n::set_language("en-US");
+    h.resize(900, 600);
+    h.settle();
+    h.click(Role::Button, "Clear line selection");
+    h.settle();
+    assert!(h.find(Role::Button, "Stage Lines").is_none());
+    check(&mut h, "alpha");
+    check(&mut h, "charlie");
+    // Text selection has priority over the row menu, without losing checked changes.
+    let text = h.get(Role::Label, "bravo").rect();
+    let y = text.y + text.h / 2.;
+    h.drag_at((text.x, y), (text.x + text.w + 5., y));
+    h.secondary_click_at((text.x + 5., y));
+    h.settle();
+    assert!(h.find(Role::MenuItem, "Stage Lines").is_none());
+    assert_eq!(
+        h.click(Role::MenuItem, "Copy").clipboard.as_deref(),
+        Some("bravo")
+    );
+    h.click_at((text.x, y));
+    h.settle();
+    let point = h.get(Role::Label, "alpha").center();
+    h.secondary_click_at(point);
+    h.settle();
+    assert!(h.find(Role::MenuItem, "Stage Lines").is_some());
+    h.click(Role::MenuItem, "Discard Lines");
+    h.settle();
+    assert!(h.find(Role::Dialog, "Discard changes?").is_some());
+    h.click(Role::Button, "Cancel");
+    h.settle();
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "base\nalpha\nbravo\ncharlie\n"
+    );
+    h.click(Role::Button, "Stage Lines");
+    // Staged lines remain visible as context on either side of the unstaged line.
+    assert!(wait_until(&mut h, |h| has_label(h, "bravo")
+        && h.find(Role::Button, "Stage Lines").is_none()
+        && h.all(Role::CheckBox)
+            .iter()
+            .filter(|e| e.name() == Some("Select change"))
+            .count()
+            == 1));
+    assert_eq!(
+        git_stdout(&repo, &["show", ":file.txt"]),
+        "base\nalpha\ncharlie\n"
+    );
+    if h.find(Role::RadioButton, "Staged").is_some() {
+        h.click(Role::RadioButton, "Staged");
+    } else {
+        h.click(Role::Button, "Switch to Staged");
+    }
+    assert!(wait_until(&mut h, |h| has_label(h, "charlie")
+        && !has_label(h, "bravo")));
+    h.click(Role::Button, "Split");
+    h.settle();
+    check(&mut h, "charlie");
+    assert!(h.find(Role::Button, "Unstage Lines").is_some());
+    assert!(h.find(Role::Button, "Discard Lines").is_none());
+    let point = h.get(Role::Label, "charlie").center();
+    h.secondary_click_at(point);
+    h.settle();
+    assert!(h.find(Role::MenuItem, "Discard Lines").is_none());
+    h.click(Role::MenuItem, "Unstage Lines");
+    assert!(wait_until(&mut h, |h| has_label(h, "alpha")
+        && !has_label(h, "charlie")));
+    assert_eq!(git_stdout(&repo, &["show", ":file.txt"]), "base\nalpha\n");
+}
+
+#[test]
+fn only_hovered_or_checked_changes_show_gutter_boxes() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    let file = repo.join("file.txt");
+    std::fs::write(&file, "context\nold\n").unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Base"]);
+    std::fs::write(&file, "context\nnew\nextra\n").unwrap();
+    for (width, height, theme, split) in [
+        (900, 600, gitrill_ui::light(), false),
+        (1280, 800, gitrill_ui::dark(), true),
+    ] {
+        let mut h = Harness::with(
+            cpui_test::Setup::new().size(width, height).theme(theme),
+            GitRillApp::for_test_open(repo.clone()),
+        );
+        assert!(wait_until(&mut h, |h| h
+            .find(Role::Button, "Base")
+            .is_some()));
+        h.click(Role::Button, "Local Changes");
+        assert!(wait_until(&mut h, |h| has_label(h, "extra")));
+        if split {
+            h.click(Role::Button, "Split");
+        }
+        h.settle();
+        let context = h
+            .all(Role::Label)
+            .into_iter()
+            .find(|e| e.name() == Some("context"))
+            .unwrap()
+            .center();
+        h.move_to(context);
+        h.settle();
+        // Hidden controls retain their accessibility and keyboard targets. Check
+        // actual pixels in the gutter instead of just counting accessible nodes.
+        let gutter = h
+            .all(Role::CheckBox)
+            .into_iter()
+            .find(|e| e.name() == Some("Select change"))
+            .unwrap()
+            .center()
+            .0;
+        let shown = |h: &Harness<GitRillApp>, name: &str| {
+            let (_, y) = h.get(Role::Label, name).center();
+            let image = h.snapshot();
+            let pixel =
+                |x: f32, y: f32| image.pixels[y as usize * image.width as usize + x as usize];
+            let bg = pixel(gutter, y - 10.);
+            (-9..=9).any(|dy| (-9..=9).any(|dx| pixel(gutter + dx as f32, y + dy as f32) != bg))
+        };
+        let pos = h.get(Role::Label, "new").center();
+        assert!(!shown(&h, "new") && !shown(&h, "extra"));
+        h.hover(Role::Label, "new");
+        h.settle();
+        assert!(shown(&h, "new") && !shown(&h, "extra"));
+        if !split {
+            assert!(!shown(&h, "old"));
+        }
+        assert_eq!(pos, h.get(Role::Label, "new").center());
+        h.click_at((gutter, pos.1));
+        h.hover(Role::Label, "extra");
+        h.settle();
+        assert!(shown(&h, "new") && shown(&h, "extra"));
+        h.move_to(context);
+        h.settle();
+        assert!(shown(&h, "new") && !shown(&h, "extra"));
+        h.click_at((gutter, pos.1));
+        h.move_to(context);
+        h.settle();
+        assert!(!shown(&h, "new") && !shown(&h, "extra"));
     }
 }

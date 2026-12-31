@@ -41,7 +41,7 @@
 | 悬停在绿色分支线上，沿着 `feature/search` 找到它合入 `main` 的位置。选中 **Highlight matches in search results** 查看代码变化。 | 先选 `fix/sidebar` 指向的提交，按住 `⌘` 或 `Ctrl` 单击 `main` 的最新提交，打开 `SearchView.tsx` 并切到双栏。 |
 | **③ 按行暂存** | **④ 核对推送目标** |
 | [![本地更改中勾选了 Editor.tsx 的两行，editor.css 已暂存](docs/images/readme/zh-stage.png)](docs/images/readme/zh-stage.png) | [![推送预览列出当前分支 main、目标 origin/main 和待推送的四次提交](docs/images/readme/zh-push.png)](docs/images/readme/zh-push.png) |
-| 在「本地更改」打开 `Editor.tsx`，展开「按块和按行操作」，勾选需要的行，点击「暂存所选行」。提交前再检查已暂存的 `editor.css`。 | 点击「推送」，核对本地分支、远端目标和地址。示例中 `main` 比 `origin/main` 多 4 个提交。只想预览时，点「取消」即可。 |
+| 在「本地更改」打开 `Editor.tsx`，将鼠标移到变更行，在行号左侧勾选需要的变更，用浮动工具栏或右键菜单点击「暂存所选行」。提交前再检查已暂存的 `editor.css`。 | 点击「推送」，核对本地分支、远端目标和地址。示例中 `main` 比 `origin/main` 多 4 个提交。只想预览时，点「取消」即可。 |
 
 ### 使用自己的仓库
 

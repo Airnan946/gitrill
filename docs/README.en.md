@@ -41,7 +41,7 @@ Choose **Open sample repository** on the welcome screen or in the command palett
 | Hover over the green line to see where `feature/search` merged into `main`. Select **Highlight matches in search results** to inspect the change. | Select the commit marked `fix/sidebar`, then hold `Cmd` or `Ctrl` and click the tip of `main`. Open `SearchView.tsx` and choose **Split**. |
 | **③ Stage individual lines** | **④ Review a push** |
 | [![Two lines selected in Editor.tsx with editor.css already staged](images/readme/en-stage.png)](images/readme/en-stage.png) | [![Push Options showing main, origin/main and four outgoing commits](images/readme/en-push.png)](images/readme/en-push.png) |
-| In **Local Changes**, open `Editor.tsx`, expand **Hunk and line tools**, select the lines you want and click **Stage Lines**. Review the already staged `editor.css` before committing. | Click **Push** to check the branch, remote target and destination. In the sample, `main` is four commits ahead of `origin/main`. Click **Cancel** to leave the remote untouched. |
+| In **Local Changes**, open `Editor.tsx`, hover over a changed line, check the box beside its line number and choose **Stage Lines** from the floating toolbar or context menu. Review the already staged `editor.css` before committing. | Click **Push** to check the branch, remote target and destination. In the sample, `main` is four commits ahead of `origin/main`. Click **Cancel** to leave the remote untouched. |
 
 ### Work with your own repositories
 

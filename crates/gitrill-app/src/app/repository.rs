@@ -216,7 +216,6 @@ impl GitRillApp {
             repo.working.diff_folds = working.folds;
             repo.working.pending_scroll_row = working.pending_scroll_row;
             repo.commit_message = working.commit_message;
-            repo.working.tools = working.tools;
             repo.working.amend = working.amend_draft;
             repo.working.collapsed = working.collapsed;
         }
@@ -300,7 +299,17 @@ impl GitRillApp {
             self.open_mainline(ui, index, sha, subject, kind);
         }
         self.confirm_history(ui, waker, index, request);
-        if working.open_goto_line {
+        let jump = Shortcut::command('g');
+        if working.open_goto_line
+            || (ui.shortcut_pressed(jump)
+                && controls.mode == RepoMode::WorkingCopy
+                && self.repos[index].working.diff_model.is_some()
+                && !self.repo_dialog_open(ui)
+                && !ui.is_dialog_open("preferences")
+                && !ui.is_dialog_open("command-palette")
+                && !ui.is_dialog_open("confirm-discard")
+                && !customize::is_bound(&self.prefs, jump))
+        {
             let root = self.repos[index].path.clone();
             self.goto_line_draft.clear();
             self.goto_line_error = None;

@@ -50,6 +50,10 @@ fn bindings(values: &[String]) -> Result<Vec<Shortcut>, &'static str> {
     Ok(keys)
 }
 
+pub(super) fn is_bound(prefs: &Preferences, shortcut: Shortcut) -> bool {
+    (0..COMMANDS.len()).any(|i| key(prefs, i) == shortcut)
+}
+
 pub(super) fn key(prefs: &Preferences, index: usize) -> Shortcut {
     let (id, default) = COMMANDS[index];
     prefs

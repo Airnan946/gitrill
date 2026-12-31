@@ -320,7 +320,6 @@ pub enum MutationKind {
 
 #[derive(Debug, Default)]
 pub struct WorkingState {
-    pub tools: bool,
     pub(crate) amend: Option<crate::app::amend::Draft>,
     pub(crate) amend_refresh_failed: bool,
     pub collapsed: [bool; 2],

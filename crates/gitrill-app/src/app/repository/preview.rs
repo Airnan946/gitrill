@@ -13,29 +13,47 @@ impl WorkingPane {
                     && let Some(change) = repo.snapshot.changes.get(change_index)
                 {
                     let staged = self.staged;
+                    let blocks = &repo.working.diff_blocks;
+                    let multiple = blocks.len() > 1 && !change.is_conflicted();
+                    let width = ui.available_width();
+                    let compact = width < 560.;
+                    self.hunk_index = self.hunk_index.min(blocks.len().saturating_sub(1));
                     ui.row()
                         .w_fill()
-                        .px(10)
+                        .px(if compact { 5 } else { 10 })
                         .h(38)
-                        .gap(4)
+                        .gap(if compact { 1 } else { 4 })
                         .items_center()
                         .children(|ui| {
                             ui.text(&change.path)
                                 .text_sm()
+                                .tooltip(&change.path)
                                 .font_semibold()
                                 .truncate()
                                 .w_fill();
                             if change.worktree != ChangeState::None
                                 && change.index != ChangeState::None
                             {
-                                self.staged_changed |= ui
-                                    .segmented(&mut self.staged)
-                                    .small()
-                                    .aria_label(t!("diff-stage-view"))
-                                    .children(|group| {
-                                        group.item(false, t!("diff-unstaged"));
-                                        group.item(true, t!("diff-staged"));
-                                    });
+                                if width < 398. || (multiple && compact) {
+                                    let next = if staged {
+                                        "diff-switch-unstaged"
+                                    } else {
+                                        "diff-switch-staged"
+                                    };
+                                    if tool_button(ui, next, I::ArrowLeftRight, false, false) {
+                                        self.staged = !staged;
+                                        self.staged_changed = true;
+                                    }
+                                } else {
+                                    self.staged_changed |= ui
+                                        .segmented(&mut self.staged)
+                                        .small()
+                                        .aria_label(t!("diff-stage-view"))
+                                        .children(|group| {
+                                            group.item(false, t!("diff-unstaged"));
+                                            group.item(true, t!("diff-staged"));
+                                        });
+                                }
                             }
                             if change.is_conflicted()
                                 && ui
@@ -46,41 +64,80 @@ impl WorkingPane {
                             {
                                 self.open_conflict = Some(change.path.clone());
                             }
-                            if !staged && !change.is_conflicted() {
-                                if ui
-                                    .button(self.selection.label(false, change))
+                            if !change.is_conflicted() {
+                                let label = self.selection.label(staged, change);
+                                let button = ui
+                                    .button(&label)
+                                    .tooltip(&label)
                                     .ghost()
-                                    .icon(I::Plus)
+                                    .icon(if staged { I::Minus } else { I::Plus })
                                     .small()
-                                    .disabled(repo.working.mutating)
-                                    .clicked()
-                                {
-                                    self.action = Some(self.selection.action(repo, false, change));
+                                    .disabled(repo.working.mutating);
+                                if (if compact { button.icon_only() } else { button }).clicked() {
+                                    self.action = Some(self.selection.action(repo, staged, change));
                                 }
-                                if ui
-                                    .button(t!("diff-discard-file"))
-                                    .tooltip(t!("diff-discard-file"))
-                                    .icon(I::Trash)
-                                    .icon_only()
-                                    .ghost()
-                                    .small()
-                                    .disabled(repo.working.mutating)
-                                    .clicked()
+                                if !staged
+                                    && tool_button(
+                                        ui,
+                                        "diff-discard-file",
+                                        I::Trash,
+                                        false,
+                                        repo.working.mutating,
+                                    )
                                 {
                                     self.pending_discard = Some(DiscardTarget::File {
                                         change: change.clone(),
                                     });
                                 }
-                            } else if staged
-                                && ui
-                                    .button(self.selection.label(true, change))
-                                    .small()
-                                    .disabled(repo.working.mutating)
-                                    .clicked()
-                            {
-                                self.action = Some(self.selection.action(repo, true, change));
                             }
                             if let Some(model) = &repo.working.diff_model {
+                                if multiple {
+                                    let prev = tool_button(
+                                        ui,
+                                        "diff-prev-hunk",
+                                        I::ArrowUp,
+                                        false,
+                                        self.hunk_index == 0,
+                                    );
+                                    ui.text(format_args!(
+                                        "{}/{}",
+                                        self.hunk_index + 1,
+                                        blocks.len()
+                                    ))
+                                    .text_sm()
+                                    .muted();
+                                    let next = tool_button(
+                                        ui,
+                                        "diff-next-hunk",
+                                        I::ArrowDown,
+                                        false,
+                                        self.hunk_index + 1 == blocks.len(),
+                                    );
+                                    if prev || next {
+                                        if prev {
+                                            self.hunk_index -= 1;
+                                        } else {
+                                            self.hunk_index += 1;
+                                        }
+                                        self.pending_scroll_row = diff::block_start(
+                                            model,
+                                            blocks[self.hunk_index][0],
+                                            controls.single_column,
+                                        );
+                                    }
+                                }
+                                self.open_goto_line = ui
+                                    .button(t!("goto-line"))
+                                    .icon(I::Hash)
+                                    .icon_only()
+                                    .small()
+                                    .ghost()
+                                    .tooltip(format!(
+                                        "{}  {}",
+                                        t!("goto-line"),
+                                        Shortcut::command('g')
+                                    ))
+                                    .clicked();
                                 if self.pending_scroll_row.is_some_and(|n| {
                                     self.folds
                                         .rows(model, controls.single_column)
@@ -104,11 +161,6 @@ impl WorkingPane {
                                 false,
                             ) {
                                 controls.single_column = !controls.single_column;
-                            }
-                            if !change.is_conflicted()
-                                && chrome::more_button(ui, "working-tools", true).clicked()
-                            {
-                                self.tools = !self.tools;
                             }
                         });
                     ui.separator();
@@ -153,170 +205,11 @@ impl WorkingPane {
                                 let Some(model) = &repo.working.diff_model else {
                                     return;
                                 };
-                                let show_tools = self.tools && !change.is_conflicted();
                                 if change.is_conflicted() {
                                     self.selected_rows.clear();
                                     ui.text(t!("conflict-line-disabled")).text_sm().muted();
                                 } else if !preview.line_editable() {
                                     ui.text(t!("diff-line-disabled")).text_sm().muted();
-                                }
-                                let blocks = &repo.working.diff_blocks;
-                                let hunk_count = blocks.len();
-                                if hunk_count > 0 {
-                                    self.hunk_index = self.hunk_index.min(hunk_count - 1);
-                                } else {
-                                    self.hunk_index = 0;
-                                }
-                                let current_block = if show_tools {
-                                    blocks.get(self.hunk_index).map(Vec::as_slice)
-                                } else {
-                                    None
-                                };
-                                if show_tools {
-                                    ui.row()
-                                        .w_fill()
-                                        .px(12)
-                                        .py(4)
-                                        .gap(6)
-                                        .items_center()
-                                        .children(|ui| {
-                                            if ui.button(t!("goto-line")).small().clicked() {
-                                                self.open_goto_line = true;
-                                            }
-                                            let current = if hunk_count == 0 {
-                                                0
-                                            } else {
-                                                self.hunk_index + 1
-                                            };
-                                            ui.text(format_args!(
-                                                "{}: {current}/{hunk_count}",
-                                                t!("diff-hunk")
-                                            ))
-                                            .text_sm()
-                                            .muted();
-                                            if ui
-                                                .button(t!("diff-prev-hunk"))
-                                                .small()
-                                                .disabled(hunk_count == 0 || self.hunk_index == 0)
-                                                .clicked()
-                                            {
-                                                self.hunk_index = self.hunk_index.saturating_sub(1);
-                                            }
-                                            if ui
-                                                .button(t!("diff-next-hunk"))
-                                                .small()
-                                                .disabled(
-                                                    hunk_count == 0
-                                                        || self.hunk_index + 1 >= hunk_count,
-                                                )
-                                                .clicked()
-                                            {
-                                                self.hunk_index = (self.hunk_index + 1)
-                                                    .min(hunk_count.saturating_sub(1));
-                                            }
-                                        });
-                                    if hunk_count > 0 && preview.line_editable() {
-                                        let hunk_rows =
-                                            blocks[self.hunk_index.min(hunk_count - 1)].clone();
-                                        let selected_rows: Vec<usize> =
-                                            self.selected_rows.iter().copied().collect();
-                                        let line_ops_blocked =
-                                            !staged && change.worktree == ChangeState::Deleted;
-                                        ui.flow().w_fill().px(12).py(4).gap(4).children(|ui| {
-                                            if staged {
-                                                if ui
-                                                    .button(t!("diff-unstage-hunk"))
-                                                    .small()
-                                                    .disabled(repo.working.mutating)
-                                                    .clicked()
-                                                {
-                                                    self.action = Some(WorkingAction::Rows {
-                                                        staged,
-                                                        preview: preview.clone(),
-                                                        rows: hunk_rows.clone(),
-                                                    });
-                                                }
-                                                if ui
-                                                    .button(t!("diff-unstage-lines"))
-                                                    .small()
-                                                    .disabled(
-                                                        repo.working.mutating
-                                                            || selected_rows.is_empty(),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    self.action = Some(WorkingAction::Rows {
-                                                        staged,
-                                                        preview: preview.clone(),
-                                                        rows: selected_rows.clone(),
-                                                    });
-                                                }
-                                            } else {
-                                                if ui
-                                                    .button(t!("diff-stage-hunk"))
-                                                    .small()
-                                                    .disabled(
-                                                        repo.working.mutating || line_ops_blocked,
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    self.action = Some(WorkingAction::Rows {
-                                                        staged,
-                                                        preview: preview.clone(),
-                                                        rows: hunk_rows.clone(),
-                                                    });
-                                                }
-                                                if ui
-                                                    .button(t!("diff-discard-hunk"))
-                                                    .danger()
-                                                    .small()
-                                                    .disabled(
-                                                        repo.working.mutating || line_ops_blocked,
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    self.pending_discard =
-                                                        Some(DiscardTarget::Lines {
-                                                            preview: preview.clone(),
-                                                            rows: hunk_rows.clone(),
-                                                        });
-                                                }
-                                                if ui
-                                                    .button(t!("diff-stage-lines"))
-                                                    .small()
-                                                    .disabled(
-                                                        repo.working.mutating
-                                                            || selected_rows.is_empty()
-                                                            || line_ops_blocked,
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    self.action = Some(WorkingAction::Rows {
-                                                        staged,
-                                                        preview: preview.clone(),
-                                                        rows: selected_rows.clone(),
-                                                    });
-                                                }
-                                                if ui
-                                                    .button(t!("diff-discard-lines"))
-                                                    .danger()
-                                                    .small()
-                                                    .disabled(
-                                                        repo.working.mutating
-                                                            || selected_rows.is_empty()
-                                                            || line_ops_blocked,
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    self.pending_discard =
-                                                        Some(DiscardTarget::Lines {
-                                                            preview: preview.clone(),
-                                                            rows: selected_rows.clone(),
-                                                        });
-                                                }
-                                            }
-                                        });
-                                    }
                                 }
                                 if model.rows.is_empty() {
                                     chrome::empty(ui, I::FileDiff, t!("repo-diff-empty"));
@@ -325,7 +218,7 @@ impl WorkingPane {
                                     let can_edit = !change.is_conflicted()
                                         && preview.line_editable()
                                         && (staged || change.worktree != ChangeState::Deleted);
-                                    let (_, hover) = diff::preview_with_hunks(
+                                    let response = diff::preview_with_hunks(
                                         ui,
                                         model,
                                         &mut self.selected_rows,
@@ -333,39 +226,60 @@ impl WorkingPane {
                                             folds: Some(&mut self.folds),
                                             single: controls.single_column,
                                             wrap: controls.wrap,
-                                            selectable: show_tools && preview.line_editable(),
-                                            highlighted: current_block,
+                                            selectable: can_edit,
+                                            highlighted: multiple
+                                                .then(|| blocks[self.hunk_index].as_slice()),
                                             jump: self.pending_scroll_row.take(),
                                         },
                                         blocks,
                                     );
-                                    if let Some(hit) = hover.filter(|_| can_edit) {
-                                        let action = ui.key(
-                                            (model.rows.as_ptr() as usize, staged, hit.index),
-                                            |ui| {
-                                                hunk_actions(
+                                    if !can_edit {
+                                        return;
+                                    }
+                                    let busy = repo.working.mutating;
+                                    let document = model.rows.as_ptr() as usize;
+                                    let (action, block) = if !self.selected_rows.is_empty() {
+                                        if response.text_active {
+                                            return;
+                                        }
+                                        let action =
+                                            ui.key((document, staged, "selected-lines"), |ui| {
+                                                selected_actions(
                                                     ui,
-                                                    hit.anchor,
+                                                    &response.list,
                                                     staged,
-                                                    repo.working.mutating,
+                                                    busy,
+                                                    &mut self.selected_rows,
                                                 )
-                                            },
-                                        );
+                                            });
+                                        (action, None)
+                                    } else if let Some(hit) = response.hover {
+                                        let action = ui.key((document, staged, hit.index), |ui| {
+                                            row_actions(ui, hit.anchor, staged, busy, None)
+                                        });
+                                        (action, Some(hit.index))
+                                    } else {
+                                        return;
+                                    };
+                                    if let Some(action) = action {
+                                        let rows = match block {
+                                            Some(i) => blocks[i].clone(),
+                                            None => self.selected_rows.iter().copied().collect(),
+                                        };
                                         match action {
-                                            Some(file_rows::Action::StageToggle) => {
+                                            file_rows::Action::StageToggle => {
                                                 self.action = Some(WorkingAction::Rows {
                                                     staged,
                                                     preview: preview.clone(),
-                                                    rows: blocks[hit.index].clone(),
+                                                    rows,
                                                 });
                                             }
-                                            Some(file_rows::Action::Discard) => {
+                                            file_rows::Action::Discard => {
                                                 self.pending_discard = Some(DiscardTarget::Lines {
                                                     preview: preview.clone(),
-                                                    rows: blocks[hit.index].clone(),
+                                                    rows,
                                                 });
                                             }
-                                            None => {}
                                         }
                                     }
                                 }
@@ -425,16 +339,74 @@ impl WorkingPane {
     }
 }
 
-fn hunk_actions(
+fn line_toggle(staged: bool) -> (&'static str, I) {
+    if staged {
+        ("diff-unstage-lines", I::Minus)
+    } else {
+        ("diff-stage-lines", I::Plus)
+    }
+}
+
+fn selected_actions(
+    ui: &mut Ui<'_>,
+    list: &cpui::Response,
+    staged: bool,
+    busy: bool,
+    selected: &mut BTreeSet<usize>,
+) -> Option<file_rows::Action> {
+    if let Some(action) = ui.context_menu(list).children(|ui| {
+        let (label, icon) = line_toggle(staged);
+        if ui.menu_item(t!(label)).icon(icon).disabled(busy).clicked() {
+            return Some(file_rows::Action::StageToggle);
+        }
+        if !staged
+            && ui
+                .menu_item(t!("diff-discard-lines"))
+                .icon(I::Undo)
+                .danger()
+                .disabled(busy)
+                .clicked()
+        {
+            return Some(file_rows::Action::Discard);
+        }
+        if ui
+            .menu_item(t!("diff-clear-lines"))
+            .icon(I::Close)
+            .clicked()
+        {
+            selected.clear();
+        }
+        None
+    }) {
+        return action;
+    }
+    let rect = list.rect();
+    if rect.h < 42. {
+        return None;
+    }
+    let anchor = cpui::Rect::new(rect.x, rect.y + rect.h - 42., rect.w, 32.);
+    row_actions(ui, anchor, staged, busy, Some(selected))
+}
+
+fn row_actions(
     ui: &mut Ui<'_>,
     row: cpui::Rect,
     staged: bool,
     busy: bool,
+    selected: Option<&mut BTreeSet<usize>>,
 ) -> Option<file_rows::Action> {
-    let (key, tip, icon) = if staged {
+    let (key, tip, icon) = if selected.is_some() {
+        let (label, icon) = line_toggle(staged);
+        (label, label, icon)
+    } else if staged {
         ("quick-unstage", "diff-unstage-hunk", I::Minus)
     } else {
         ("quick-stage", "diff-stage-hunk", I::Plus)
+    };
+    let (discard_key, discard_tip) = if selected.is_some() {
+        ("diff-discard-lines", "diff-discard-lines")
+    } else {
+        ("confirm-discard-confirm", "diff-discard-hunk")
     };
     let theme = ui.theme();
     let fonts = ui.font_system();
@@ -445,8 +417,11 @@ fn hunk_actions(
             + 38.
     };
     let stage = measure(key);
-    let discard = measure("confirm-discard-confirm");
-    let width = stage + if staged { 0. } else { discard + 1. } + 4.;
+    let discard = measure(discard_key);
+    let width = stage
+        + if staged { 0. } else { discard + 1. }
+        + 4.
+        + if selected.is_some() { 30. } else { 0. };
     if row.w < width + 24. {
         return None;
     }
@@ -491,17 +466,13 @@ fn hunk_actions(
                 ) {
                     return Some(file_rows::Action::StageToggle);
                 }
-                if !staged
-                    && button(
-                        ui,
-                        "confirm-discard-confirm",
-                        "diff-discard-hunk",
-                        I::Undo,
-                        theme.danger,
-                        discard,
-                    )
-                {
+                if !staged && button(ui, discard_key, discard_tip, I::Undo, theme.danger, discard) {
                     return Some(file_rows::Action::Discard);
+                }
+                if let Some(selected) = selected
+                    && tool_button(ui, "diff-clear-lines", I::Close, false, false)
+                {
+                    selected.clear();
                 }
                 None
             })
