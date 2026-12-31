@@ -49,7 +49,8 @@ cargo test --workspace --locked --no-fail-fast
 ```
 
 - 新增或修复行为时补充相应测试。纯逻辑在所属模块测试，仓库读写用 [Git 集成测试](crates/gitrill-git/tests/integration.rs) 核对实际的 HEAD、索引和工作区，快照与监听分别参考 [快照测试](crates/gitrill-state/tests/snapshot.rs) 和 [监听测试](crates/gitrill-state/src/watch.rs)，页面交互参考 [CPUI 离屏测试](crates/gitrill-app/tests/ui.rs)。
-- 使用临时仓库、CloudNotes 示例、本地裸仓库或回环服务验证写入和同步。用 `GITRILL_CONFIG_DIR` 隔离应用偏好，涉及 Git 全局配置时另设临时 `GIT_CONFIG_GLOBAL`。不拿用户的工作副本、真实远端或凭据做破坏性测试。
+- 使用临时仓库、CloudNotes 示例、本地裸仓库或回环服务验证写入和同步。用 `GITRILL_CONFIG_DIR` 隔离应用偏好。不拿用户的工作副本、真实远端或凭据做破坏性测试。
+- 测试身份优先用 `git -C <临时仓库> config --local` 设置。需要隔离 Git 全局配置时，将 `GIT_CONFIG_GLOBAL` 指向临时文件。用命令前缀、子进程环境或独立子 shell 限定测试变量的作用域，包括 `GIT_AUTHOR_*` 和 `GIT_COMMITTER_*`。禁止在测试环境中提交项目改动。
 - 涉及性能、安装或分发时，参考[桌面端 CI](.github/workflows/desktop.yml) 和 [scripts](scripts/)，本地已有验证记录时可一并参考。性能样本需单独运行 `cargo test --locked -p gitrill-app --test performance -- --ignored --nocapture`。macOS 本地打包默认使用 ad hoc 签名，正式签名和公证按用户授权执行。
 - 仅修改文档时检查内容、路径、命令和差异即可。验证受阻时记录具体原因、已完成的替代检查及剩余风险。
 
@@ -63,6 +64,7 @@ cargo test --workspace --locked --no-fail-fast
 ## Git 与工作区
 
 - 保护用户已有的工作区和暂存区改动。此前修改的内容若被调整，以当前内容为起点。涉及行为或设计冲突、归属不清时先核对，继续处理不受影响的部分。
+- 每次提交或改写历史前，在执行操作的同一环境中运行 `git var GIT_AUTHOR_IDENT` 和 `git var GIT_COMMITTER_IDENT`，核对姓名和邮箱。若有测试配置残留或身份与预期不符，先恢复正常环境并复核。提交后用 `git log -1 --format='%h %an <%ae> / %cn <%ce>'` 验证实际作者和提交者，批量改写时逐条检查。
 - 已完成并适当验证的改动及时按任务或阶段分批提交，提交前核对暂存差异，只包含本次相关文件。用户明确要求暂不提交或分阶段确认时遵守该要求。
 - 提交信息采用 `类型(范围): 中文描述`，例如 `fix(git): 修复重命名文件的路径解析`、`feat(ui): 支持提交图悬停追踪`。不提交 `target/`、临时仓库、凭据或本机配置。
 - 推送、合并和发布需用户明确授权。本地提交不代表授权推送。整理历史仅限本任务尚未推送的提交，改写已推送或他人的提交前须获得明确授权并确认影响。
