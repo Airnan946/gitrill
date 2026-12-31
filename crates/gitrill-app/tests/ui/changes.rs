@@ -36,6 +36,11 @@ fn working_copy_stages_unstages_discards_and_commits() {
     harness.settle();
     let row = harness.get(Role::Button, "M file.txt").rect();
     assert_eq!(row.h, 24.);
+    let summary = harness.get(Role::TextInput, "Commit message").rect();
+    let all = harness.get(Role::Button, "Stage All").rect();
+    // The editor and section header have 10 and 6 px padding respectively.
+    assert_eq!(row.x, summary.x - 6.);
+    assert_eq!(row.x + row.w, all.x + all.w + 2.);
     let discard = harness.get(Role::Button, "Discard File file.txt").rect();
     let stage = harness.get(Role::Button, "Stage File file.txt").rect();
     assert!(discard.x + discard.w <= stage.x && stage.x + stage.w <= row.x + row.w);

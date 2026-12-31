@@ -131,7 +131,7 @@ impl WorkingPane {
                             self.selected == Some(i) && self.staged == staged
                         };
                         let actions = !change.is_conflicted();
-                        ui.stack().fill().children(|ui| {
+                        ui.stack().fill().px(4).children(|ui| {
                             let (response, hover) = file_rows::FileRow {
                                 path: &change.path,
                                 state,
