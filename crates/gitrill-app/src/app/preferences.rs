@@ -9,11 +9,10 @@ pub(super) enum Section {
     Git,
     Auth,
     Actions,
-    Updates,
     About,
 }
 use Section::*;
-const SECTIONS: [(Section, &str, I, &str); 7] = [
+const SECTIONS: [(Section, &str, I, &str); 6] = [
     (
         General,
         "settings-general",
@@ -24,7 +23,6 @@ const SECTIONS: [(Section, &str, I, &str); 7] = [
     (Git, "settings-git-diff", I::GitBranch, "settings-tools"),
     (Auth, "settings-auth", I::Key, "settings-tools"),
     (Actions, "settings-actions", I::Prompt, "settings-tools"),
-    (Updates, "settings-updates", I::Download, "settings-app"),
     (About, "settings-about", I::Info, "settings-app"),
 ];
 
@@ -81,7 +79,7 @@ fn category(ui: &mut Ui<'_>, key: &str, icon: I, active: bool) -> bool {
     sidebar::activated(ui, &r)
 }
 
-pub(super) fn card(ui: &mut Ui<'_>, title: &str, draw: impl FnOnce(&mut Ui<'_>)) {
+fn card(ui: &mut Ui<'_>, title: &str, draw: impl FnOnce(&mut Ui<'_>)) {
     let t = ui.theme();
     let bg = panel_color(t);
     ui.column().w_fill().gap(6).pb(18).children(|ui| {
@@ -579,41 +577,61 @@ impl GitRillApp {
                         }
                     });
                 }
-                Updates => {
-                    if matches(
-                        filter,
-                        title,
-                        &[
-                            "update-auto",
-                            "update-auto-hint",
-                            "update-check",
-                            "update-route",
-                            "update-history",
-                            "update-download",
-                            "update-proxy",
-                            "update-restart",
-                        ],
-                    ) {
-                        found = true;
-                        card(ui, title, |ui| save |= self.update_settings(ui));
-                    }
-                }
                 About => {
-                    if matches(
+                    let info = matches(filter, "about-description", &["about-license"]);
+                    let details = !filter.is_empty()
+                        && matches(
+                            filter,
+                            "update-details",
+                            &[
+                                "update-route",
+                                "update-proxy",
+                                "update-releases",
+                                "update-route-auto",
+                            ],
+                        );
+                    let updates = details
+                        || matches(
+                            filter,
+                            "settings-updates",
+                            &[
+                                "about-updates",
+                                "update-auto",
+                                "update-auto-hint",
+                                "update-check",
+                                "update-download",
+                                "update-restart",
+                                "update-recheck",
+                            ],
+                        );
+                    let links = matches(
                         filter,
-                        title,
+                        "about-links",
                         &[
-                            "about-description",
-                            "about-license",
+                            "update-history",
                             "about-project",
-                            "about-links",
                             "about-notice",
                             "about-third",
                             "about-license-link",
                         ],
-                    ) {
-                        found = true;
-                        save |= self.about(ui, query.is_empty());
+                    );
+                    found |= info || updates || links;
+                    if info {
+                        self.about_header(ui);
+                    }
+                    if updates {
+                        card(ui, "about-updates", |ui| {
+                            save |= self.update_settings(ui, details);
+                        });
+                    }
+                    if links {
+                        card(ui, "about-links", |ui| self.about_links(ui));
+                    }
+                    if info {
+                        ui.column().w_fill().items_center().gap(4).children(|ui| {
+                            ui.text(env!("GITRILL_COPYRIGHT")).text_sm().muted();
+                            ui.text(t!("about-license")).text_sm().muted();
+                        });
                     }
                 }
                 Keys => {

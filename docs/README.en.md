@@ -49,7 +49,7 @@ Collect all six sets and their SHA-256 files in per-target directories under `ta
 
 ## Software updates
 
-Open Settings → About GitRill to see the installed version and architecture, check for updates, or read the bilingual release history offline. Choose a download route under Software update → Details. Release builds with a configured verification key check for updates at startup and hourly by default. Click the version in the status bar to check manually, then click the upgrade arrow to download and confirm the restart after verification. Automatic routing may use a third-party proxy when GitHub is unavailable. Choose GitHub only or turn off automatic checks in Settings.
+Open Settings → About GitRill to see the installed version and architecture, check for updates, or read the bilingual release history offline. Expand Details in the Updates section on that page to choose a download route. Release builds with a configured verification key check for updates at startup and hourly by default. Click the version in the status bar to check manually, then click the upgrade arrow to download and confirm the restart after verification. Automatic routing may use a third-party proxy when GitHub is unavailable. Choose GitHub only or turn off automatic checks in Settings.
 
 Local upgrade tests use temporary signing keys and a loopback server. Linux system packages require a compatible PackageKit backend and system authorization. If the installation cannot be identified, use the verified package path in Details. Finish Git tasks and save drafts before restarting.
 

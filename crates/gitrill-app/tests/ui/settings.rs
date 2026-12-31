@@ -583,11 +583,7 @@ fn updates_and_about_work_offline_in_all_locales() {
             let check = h.get(Role::Button, &status).rect();
             assert!(check.x < key.x && check.y >= height as f32 - 29.);
             h.click(Role::Button, &tr("repo-settings"));
-            h.click(Role::Button, &tr("settings-updates"));
-            h.settle();
-            h.click(Role::Button, &tr("update-history"));
-            assert!(has_label(&mut h, &tr("update-installed")));
-            h.click(Role::Button, &tr("update-back"));
+            assert!(h.find(Role::Button, &tr("settings-updates")).is_none());
             h.click(Role::Button, &tr("settings-about"));
             assert!(has_label(&mut h, "Copyright © 2026 GitRill contributors"));
             h.settle();
@@ -618,11 +614,21 @@ fn updates_and_about_work_offline_in_all_locales() {
             h.click(Role::Button, &tr("update-history"));
             assert!(has_label(&mut h, &tr("update-installed")));
             h.click(Role::Button, &tr("update-back"));
-            h.click(Role::Button, &tr("settings-updates"));
+            assert!(has_label(&mut h, &tr("settings-updates")));
             assert_eq!(
                 h.get(Role::Switch, &tr("update-auto")).node.toggled(),
                 Some(cpui::accesskit::Toggled::False)
             );
+            h.click(Role::Button, &tr("update-details"));
+            assert!(has_label(&mut h, &tr("update-route")));
+            h.click(Role::Button, &tr("update-details"));
+            assert!(!has_label(&mut h, &tr("update-route")));
+            h.click(Role::TextInput, &tr("settings-search"));
+            h.type_text(&tr("update-route"));
+            h.settle();
+            assert!(has_label(&mut h, &tr("update-route")));
+            h.click(Role::Button, &tr("settings-about"));
+            assert!(!has_label(&mut h, &tr("update-route")));
         }
     }
 }

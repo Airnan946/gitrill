@@ -426,11 +426,11 @@ impl GitRillApp {
                     self.run_update(ui, task, true)
                 }
             } else if bar {
-                self.show_settings(ui, preferences::Section::Updates)
+                self.show_settings(ui, preferences::Section::About)
             }
         }
     }
-    fn update_controls(&mut self, ui: &mut Ui<'_>, title: &str) -> bool {
+    pub(super) fn update_settings(&mut self, ui: &mut Ui<'_>, details_match: bool) -> bool {
         let mut save = false;
         ui.row()
             .w_fill()
@@ -455,7 +455,7 @@ impl GitRillApp {
             .gap(8)
             .children(|ui| {
                 ui.column().w_fill().gap(3).children(|ui| {
-                    ui.text(title);
+                    ui.text(t!("settings-updates"));
                     let u = &self.updates;
                     let offer = u.offer.as_ref().filter(|o| o.release.newer());
                     let status = match u.job.as_ref() {
@@ -488,44 +488,29 @@ impl GitRillApp {
                         }
                     }
                 }
+                if !details_match
+                    && ui
+                        .button(t!("update-details"))
+                        .small()
+                        .ghost()
+                        .icon_end(if self.updates.details {
+                            I::ChevronDown
+                        } else {
+                            I::ChevronRight
+                        })
+                        .clicked()
+                {
+                    self.updates.details ^= true;
+                }
                 self.update_button(ui, false);
             });
-        save
-    }
-    fn open_history(&mut self, ui: &mut Ui<'_>) {
-        self.updates.history_page = Some(0);
-        if self.updates.offer.is_some() {
-            self.run_update(ui, Task::History, true)
-        }
-    }
-    pub(super) fn update_settings(&mut self, ui: &mut Ui<'_>) -> bool {
-        let mut save = self.update_controls(ui, &format!("GitRill v{}", update::VERSION));
         if let Some(o) = &self.updates.offer
             && o.release.newer()
         {
             notes(ui, &o.release.notes, self.language.tag() == "en-US");
         }
-        ui.separator();
-        ui.row()
-            .w_fill()
-            .h(42)
-            .gap(8)
-            .items_center()
-            .children(|ui| {
-                if ui
-                    .button(t!("update-history"))
-                    .icon(I::History)
-                    .ghost()
-                    .clicked()
-                {
-                    self.open_history(ui);
-                }
-                ui.spacer();
-                if ui.button(t!("update-details")).ghost().clicked() {
-                    self.updates.details ^= true
-                }
-            });
-        if self.updates.details {
+        if self.updates.details || details_match {
+            ui.separator();
             if let Some(o) = &self.updates.offer {
                 if o.recovery {
                     ui.alert(t!("update-recovery")).warning();
@@ -629,8 +614,7 @@ impl GitRillApp {
             }
         });
     }
-    pub(super) fn about(&mut self, ui: &mut Ui<'_>, overview: bool) -> bool {
-        let mut save = false;
+    pub(super) fn about_header(&self, ui: &mut Ui<'_>) {
         let bg = preferences::panel_color(ui.theme());
         ui.column().w_fill().pb(20).children(|ui| {
             ui.column()
@@ -658,59 +642,49 @@ impl GitRillApp {
                     .muted();
                 });
         });
-        // Search already returns the dedicated update section for matching queries.
-        if overview {
-            preferences::card(ui, "about-updates", |ui| {
-                save = self.update_controls(ui, &t!("settings-updates").to_string());
-            });
+    }
+    pub(super) fn about_links(&mut self, ui: &mut Ui<'_>) {
+        let theme = ui.theme();
+        let muted = cpui::Theme {
+            foreground: theme.muted_foreground,
+            ..theme
+        };
+        ui.row().w_fill().h(40).items_center().children(|ui| {
+            ui.text(t!("update-history")).w_fill();
+            if ui.with_theme(muted, |ui| {
+                ui.button(t!("about-view"))
+                    .aria_label(t!("update-history"))
+                    .ghost()
+                    .icon_end(I::ChevronRight)
+                    .clicked()
+            }) {
+                self.updates.history_page = Some(0);
+                if self.updates.offer.is_some() {
+                    self.run_update(ui, Task::History, true);
+                }
+            }
+        });
+        ui.separator();
+        let branch = document_ref(option_env!("GITHUB_REF"));
+        let project = update::URL
+            .strip_prefix("https://github.com/")
+            .unwrap_or(update::URL);
+        about_link(ui, "about-project", project, update::URL, muted);
+        let view = t!("about-view").to_string();
+        for (key, value, file) in [
+            ("about-license-link", "Apache-2.0", "LICENSE-APACHE"),
+            ("about-notice", "NOTICE", "NOTICE"),
+            ("about-third", &view, "THIRD-PARTY-LICENSES.md"),
+        ] {
+            ui.separator();
+            about_link(
+                ui,
+                key,
+                value,
+                &format!("{}/blob/{branch}/{file}", update::URL),
+                muted,
+            );
         }
-        preferences::card(ui, "about-links", |ui| {
-            let theme = ui.theme();
-            let muted = cpui::Theme {
-                foreground: theme.muted_foreground,
-                ..theme
-            };
-            if overview {
-                ui.row().w_fill().h(40).items_center().children(|ui| {
-                    ui.text(t!("update-history")).w_fill();
-                    if ui.with_theme(muted, |ui| {
-                        ui.button(t!("about-view"))
-                            .aria_label(t!("update-history"))
-                            .ghost()
-                            .icon_end(I::ChevronRight)
-                            .clicked()
-                    }) {
-                        self.open_history(ui);
-                    }
-                });
-                ui.separator();
-            }
-            let branch = document_ref(option_env!("GITHUB_REF"));
-            let project = update::URL
-                .strip_prefix("https://github.com/")
-                .unwrap_or(update::URL);
-            about_link(ui, "about-project", project, update::URL, muted);
-            let view = t!("about-view").to_string();
-            for (key, value, file) in [
-                ("about-license-link", "Apache-2.0", "LICENSE-APACHE"),
-                ("about-notice", "NOTICE", "NOTICE"),
-                ("about-third", &view, "THIRD-PARTY-LICENSES.md"),
-            ] {
-                ui.separator();
-                about_link(
-                    ui,
-                    key,
-                    value,
-                    &format!("{}/blob/{branch}/{file}", update::URL),
-                    muted,
-                );
-            }
-        });
-        ui.column().w_fill().items_center().gap(4).children(|ui| {
-            ui.text(env!("GITRILL_COPYRIGHT")).text_sm().muted();
-            ui.text(t!("about-license")).text_sm().muted();
-        });
-        save
     }
 }
 // Local previews can include the update key before a release tag exists.
