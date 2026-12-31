@@ -27,7 +27,7 @@ if LC_ALL=C grep -aFq -- "$HOME/" "$bin"; then
   echo 'Home directory found in executable. Check custom Rust flags before packaging.' >&2
   exit 1
 fi
-out="$PWD/target/package"
+out=$(python3 -B scripts/package.py path macos "$arch")
 mkdir -p "$out"
 tmp=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -49,6 +49,7 @@ cat >"$app/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>$version</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
+<key>NSHumanReadableCopyright</key><string>$("$bin" --copyright)</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
@@ -58,8 +59,10 @@ if [[ -n ${SIGN_IDENTITY:-} ]]; then
 else
   codesign --force --sign - "$app"
 fi
-archive="gitrill-$version-macOS-$arch.zip"
-dmg="${archive%.zip}.dmg"
+archive=$(python3 -B scripts/package.py path macos "$arch" app.zip)
+archive=${archive##*/}
+dmg=$(python3 -B scripts/package.py path macos "$arch" installer.dmg)
+dmg=${dmg##*/}
 if [[ -n ${NOTARY_PROFILE:-} ]]; then
   ditto -c -k --keepParent "$app" "$tmp/upload.zip"
   python3 -B scripts/package.py verify macos "$tmp/upload.zip"
@@ -85,7 +88,8 @@ hdiutil verify -quiet "$tmp/$dmg"
 (cd "$tmp" && for file in "$archive" "$dmg"; do shasum -a 256 "$file" >"$file.sha256"; done)
 mv "$tmp/$archive" "$tmp/$dmg" "$tmp/"*.sha256 "$out/"
 if [[ "$arch" = "$(uname -m)" ]]; then
-  rm -rf "$out/GitRill.app"
-  mv "$app" "$out/"
+  mkdir -p target/local
+  rm -rf target/local/GitRill.app
+  mv "$app" target/local/
 fi
 printf '%s\n' "$out/$archive" "$out/$dmg"

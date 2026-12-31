@@ -1,5 +1,7 @@
 """Check a packaged build with an isolated config and a disposable installation."""
 import json
+import platform
+import package
 import os
 import plistlib
 from pathlib import Path
@@ -19,6 +21,7 @@ def check(archive, directory):
     prefs = config / "preferences.json"
     env = dict(os.environ, GITRILL_CONFIG_DIR=str(config), HOME=str(directory),
                GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(directory / "gitconfig"))
+    prefs.write_text(json.dumps({"auto_update_check": False}))
     for phase in ("clean", "upgrade"):
         run("ditto", "-x", "-k", archive, install)
         run("codesign", "--verify", "--deep", "--strict", app)
@@ -29,7 +32,7 @@ def check(archive, directory):
         version = subprocess.check_output([binary, "--version"], env=env, text=True, timeout=25)
         assert version.strip() == f"gitrill {info['CFBundleShortVersionString']}"
         if phase == "upgrade":
-            prefs.write_text(json.dumps({"language":"zh-CN", "split_diff":True}))
+            prefs.write_text(json.dumps({"language":"zh-CN", "split_diff":True,"auto_update_check":False}))
         repo = directory / ("sample " + phase)
         run("git","init","-q",repo,env=env)
         process = subprocess.Popen([binary],env=env)
@@ -56,4 +59,6 @@ if __name__ == "__main__":
     if subprocess.run(["pgrep","-x","gitrill"],stdout=subprocess.DEVNULL).returncode == 0:
         raise SystemExit("An existing gitrill instance is running")
     with tempfile.TemporaryDirectory() as tmp:
-        check(max(Path("target/package").glob("gitrill-*-macOS-*.zip"),key=lambda p:p.stat().st_mtime),Path(tmp))
+        target = package.target_id("macos", platform.machine())
+        version = package.licenses.check()
+        check(package.folder(version, target) / package.filename(version, target, "app.zip"), Path(tmp))

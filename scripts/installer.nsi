@@ -1,4 +1,6 @@
 Unicode true
+!include "FileFunc.nsh"
+Var Updating
 !include "x64.nsh"
 !include "LogicLib.nsh"
 !define Key "Software\Microsoft\Windows\CurrentVersion\Uninstall\GitRill"
@@ -13,12 +15,24 @@ VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "GitRill"
 VIAddVersionKey "FileDescription" "GitRill ${ARCH} Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "GitRill contributors"
+VIAddVersionKey "LegalCopyright" "Copyright © 2026 GitRill contributors"
 Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 
 Function .onInit
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/GITRILLUPDATE" $1
+  ${IfNot} ${Errors}
+    ReadRegStr $2 HKCU "${Key}" "InstallLocation"
+    ${If} $2 == ""
+    ${OrIf} $2 != $INSTDIR
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    StrCpy $Updating "yes"
+  ${EndIf}
 !if "${ARCH}" == "aarch64"
   ${IfNot} ${IsNativeARM64}
     MessageBox MB_ICONSTOP "This installer requires ARM64 Windows." /SD IDOK
@@ -38,13 +52,20 @@ Section
   SetOverwrite on
   ClearErrors
   File "gitrill.exe"
-  File "LICENSE-APACHE"
-  File "LICENSE-THIRD-PARTY.txt"
-  File "THIRD-PARTY-LICENSES.md"
-  File "NOTICE"
+  SetOutPath "$INSTDIR\resources"
+  File "Notices.txt"
+  SetOutPath "$INSTDIR"
   IfErrors 0 +3
     MessageBox MB_ICONSTOP "Close GitRill and check folder permissions before retrying." /SD IDOK
     Abort
+  ClearErrors
+  ${If} $Updating == "yes"
+    WriteRegStr HKCU "${Key}" "DisplayVersion" "${VERSION}"
+    IfErrors 0 +3
+      SetErrorLevel 1
+      Abort
+    Goto done
+  ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\GitRill.lnk" "$INSTDIR\gitrill.exe"
   WriteRegStr HKCU "${Key}" "DisplayName" "GitRill"
@@ -52,6 +73,10 @@ Section
   WriteRegStr HKCU "${Key}" "DisplayIcon" "$INSTDIR\gitrill.exe"
   WriteRegStr HKCU "${Key}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${Key}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
+  done:
+  IfErrors 0 +3
+    SetErrorLevel 1
+    Abort
 SectionEnd
 
 Section "Uninstall"
@@ -60,10 +85,8 @@ Section "Uninstall"
   IfErrors 0 +3
     MessageBox MB_ICONSTOP "Close GitRill before uninstalling." /SD IDOK
     Abort
-  Delete "$INSTDIR\LICENSE-APACHE"
-  Delete "$INSTDIR\LICENSE-THIRD-PARTY.txt"
-  Delete "$INSTDIR\THIRD-PARTY-LICENSES.md"
-  Delete "$INSTDIR\NOTICE"
+  Delete "$INSTDIR\resources\Notices.txt"
+  RMDir "$INSTDIR\resources"
   Delete "$INSTDIR\Uninstall.exe"
   Delete "$SMPROGRAMS\GitRill.lnk"
   DeleteRegKey HKCU "${Key}"

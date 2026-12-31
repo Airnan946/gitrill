@@ -5,20 +5,28 @@ $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'GitRill.lnk'
 if ((Test-Path $dest) -or (Test-Path $shortcut) -or (Get-Process gitrill -ErrorAction SilentlyContinue)) {
     throw 'Existing GitRill installation or session'
 }
-$setup = Get-Item "target/package/*windows-$env:ARCH-setup.exe"
-$zip = Get-Item "target/package/*windows-$env:ARCH.zip"
+$setup = Get-Item -LiteralPath (python -B scripts/package.py path windows $env:ARCH setup.exe)
+$zip = Get-Item -LiteralPath (python -B scripts/package.py path windows $env:ARCH portable.zip)
+$version = python -B scripts/package.py version
 $work = Join-Path $env:RUNNER_TEMP ('gitrill-' + [guid]::NewGuid())
 $portable = Join-Path $work 'portable'
 Expand-Archive -LiteralPath $zip.FullName -DestinationPath $portable
 if (!(Test-Path "$portable/gitrill.portable")) { throw 'Missing portable marker' }
 foreach ($phase in 'clean', 'upgrade') {
-    $proc = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+    $options = if ($phase -eq 'upgrade') { "/S /GITRILLUPDATE /D=$dest" } else { '/S' }
+    $proc = Start-Process $setup.FullName -ArgumentList $options -Wait -PassThru
     if ($proc.ExitCode -ne 0) { throw "$phase failed" }
     if (!(Test-Path $shortcut) -or (Test-Path "$dest/gitrill.portable")) { throw 'Invalid installation' }
-    foreach ($file in 'gitrill.exe', 'LICENSE-APACHE', 'NOTICE', 'THIRD-PARTY-LICENSES.md', 'LICENSE-THIRD-PARTY.txt') {
+    foreach ($file in 'gitrill.exe', 'resources/Notices.txt') {
         if ((Get-FileHash "$dest/$file").Hash -ne (Get-FileHash "$portable/$file").Hash) {
             throw "Payload mismatch in $file"
         }
+    }
+}
+foreach ($file in $setup.FullName, "$dest/gitrill.exe", "$portable/gitrill.exe") {
+    $info = (Get-Item -LiteralPath $file).VersionInfo
+    if ($info.LegalCopyright -cne 'Copyright © 2026 GitRill contributors' -or $info.FileVersion -cne $version) {
+        throw 'Invalid version resource'
     }
 }
 $env:GIT_CONFIG_NOSYSTEM = '1'
@@ -31,6 +39,8 @@ foreach ($dir in $portable, $dest) {
         $prefs = Join-Path $work 'installed preferences'
         $env:GITRILL_CONFIG_DIR = $prefs
     }
+    New-Item -ItemType Directory -Path $prefs -Force | Out-Null
+    Set-Content "$prefs/preferences.json" '{"auto_update_check":false}' -Encoding ASCII
     $repo = Join-Path $work '仓库 sample'
     git init -q $repo
     $proc = Start-Process "$dir/gitrill.exe" -ArgumentList ('"' + $repo + '"') -PassThru

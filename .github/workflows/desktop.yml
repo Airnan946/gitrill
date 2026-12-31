@@ -1,5 +1,10 @@
 name: Desktop regression
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -20,7 +25,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Linux GUI dependencies
         if: runner.os == 'Linux'
         run: |
@@ -46,6 +51,15 @@ jobs:
       - name: Test macOS process counters and trace aggregation
         if: runner.os == 'macOS'
         run: python3 -B scripts/test_soak_macos.py -v
+      - name: Test signed macOS upgrades and failed first launch
+        if: runner.os == 'macOS'
+        run: |
+          if [[ "$(python3 -B scripts/package.py version)" == 0.1.0 ]]; then
+            OPENSSL="$(brew --prefix openssl@3)/bin/openssl" python3 -B scripts/test_update_macos.py
+          fi
+      - name: Rehearse signed release locally
+        if: runner.os == 'Linux'
+        run: python3 -B scripts/test_release.py -v
       - name: Linux X11 drag and drop (debug)
         if: runner.os == 'Linux'
         run: xvfb-run -a bash scripts/smoke-linux.sh
@@ -53,19 +67,23 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           scripts/package-linux.sh
-          (cd target/package && sha256sum --check -- *.tar.gz.sha256)
+          archive=$(python3 -B scripts/package.py path linux "$(uname -m)" portable.tar.gz)
+          (cd "${archive%/*}" && sha256sum --check "${archive##*/}.sha256")
           mkdir -p "$RUNNER_TEMP/unpacked"
-          tar xzf target/package/*.tar.gz -C "$RUNNER_TEMP/unpacked"
+          tar xzf "$archive" -C "$RUNNER_TEMP/unpacked"
           scripts/smoke-wayland.sh "$RUNNER_TEMP"/unpacked/*/bin/gitrill
       - name: Windows installation
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         run: |
           $folder = Join-Path $env:RUNNER_TEMP '桌面 smoke'
           New-Item -ItemType Directory -Path $folder | Out-Null
-          cargo build --locked --release -p gitrill-app --bin gitrill
+          $target = 'x86_64-pc-windows-msvc'
+          cargo build --locked --release -p gitrill-app --bin gitrill --target $target
           if ($LASTEXITCODE -ne 0) { throw 'Windows release build failed' }
-          $archive = python -B scripts/package.py windows target/release/gitrill.exe
+          $archive = python -B scripts/package.py windows "target/$target/release/gitrill.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
           $expected = (Get-Content "$archive.sha256" -Raw).Split(' ')[0]
           if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $expected) {
@@ -74,7 +92,7 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $folder
           $binary = Join-Path $folder gitrill.exe
           $info = (Get-Item $binary).VersionInfo
-          if ($info.ProductName -cne 'GitRill' -or $info.OriginalFilename -cne 'gitrill.exe') {
+          if ($info.LegalCopyright -cne 'Copyright © 2026 GitRill contributors' -or $info.ProductName -cne 'GitRill' -or $info.OriginalFilename -cne 'gitrill.exe') {
             throw 'Windows product metadata mismatch'
           }
           $env:GITRILL_CONFIG_DIR = Join-Path $folder prefs
@@ -102,7 +120,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Prepare Rust 1.89.0 and build dependencies
         run: |
           sudo apt-get update
@@ -120,7 +138,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Record desktop performance sample
         shell: bash
         run: |

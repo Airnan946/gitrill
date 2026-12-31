@@ -16,6 +16,7 @@ install -Dm755 bin/gitrill "$bin/gitrill"
 for item in share/doc/gitrill/*; do
   install -Dm644 "$item" "$share/doc/gitrill/${item##*/}"
 done
+printf "user\n%s\n%s\n" "$bin" "$share" >"$share/doc/gitrill/gitrill.install"
 icon=icons/hicolor/1024x1024/apps/gitrill.png
 install -Dm644 "share/$icon" "$share/$icon"
 desktop=applications/cn.airnan.gitrill.desktop

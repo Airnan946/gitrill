@@ -23,6 +23,8 @@ unset DISPLAY WAYLAND_SOCKET
 export HOME="$dir" XDG_RUNTIME_DIR="$dir" WAYLAND_DISPLAY=gitrill-wayland
 export XDG_SESSION_TYPE=wayland GITRILL_CONFIG_DIR="$dir/preferences"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$dir/gitconfig"
+mkdir -p "$GITRILL_CONFIG_DIR"
+printf '%s\n' '{"auto_update_check":false}' >"$GITRILL_CONFIG_DIR/preferences.json"
 weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
 compositor=$!
 for _ in {1..100}; do
