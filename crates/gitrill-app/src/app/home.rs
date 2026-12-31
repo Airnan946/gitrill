@@ -823,7 +823,7 @@ impl GitRillApp {
                 &root,
                 t!("settings-fetch").to_string(),
                 None,
-                false,
+                writes::Feedback::Background,
                 move |info| discover_git(defaults).and_then(|g| g.auto_fetch(info)),
             );
         }
@@ -893,6 +893,7 @@ impl GitRillApp {
                             .text_color(theme.warning);
                     }
                 }
+                self.create_status(ui);
                 if let Some(e) = &self.error {
                     ui.text(e).truncate().text_color(theme.danger).text_sm();
                 }

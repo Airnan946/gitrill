@@ -64,6 +64,8 @@ impl GitRillApp {
                 ..Default::default()
             };
             ui.open_dialog("create-repository");
+        } else {
+            ui.open_dialog("create-progress");
         }
     }
 
@@ -313,6 +315,24 @@ impl GitRillApp {
         }
     }
 
+    pub(super) fn create_status(&self, ui: &mut Ui<'_>) {
+        if self.create.running.is_some() {
+            ui.spinner();
+            if ui
+                .button(if self.create.clone {
+                    t!("clone-progress")
+                } else {
+                    t!("init-progress")
+                })
+                .small()
+                .ghost()
+                .clicked()
+            {
+                ui.open_dialog("create-progress");
+            }
+        }
+    }
+
     pub(super) fn create_progress(&self, ui: &mut Ui<'_>) {
         let Some(token) = self.create.running.as_ref() else {
             if ui.is_dialog_open("create-progress") {
@@ -321,6 +341,7 @@ impl GitRillApp {
             return;
         };
         let mut cancel = false;
+        let mut hide = false;
         chrome::dialog(
             ui,
             "create-progress",
@@ -361,6 +382,7 @@ impl GitRillApp {
                     }
                     ui.request_repaint_after(std::time::Duration::from_millis(80));
                     ui.row().w_fill().justify_end().children(|ui| {
+                        hide = ui.button(t!("progress-hide")).ghost().clicked();
                         cancel = ui
                             .button(if self.create.clone {
                                 t!("clone-cancel")
@@ -374,7 +396,10 @@ impl GitRillApp {
                 });
             },
         );
-        if cancel || ui.dialog_dismissed("create-progress") {
+        if hide {
+            ui.close_dialog("create-progress");
+        }
+        if cancel {
             token.cancel();
         }
     }
@@ -400,6 +425,26 @@ fn initialize_readme(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hiding_clone_progress_keeps_the_job_running_until_explicit_cancel() {
+        use cpui_test::{Harness, Role};
+        crate::translations::install_for_tests();
+        let mut app = GitRillApp::for_test();
+        let token = CancelToken::new();
+        app.create.clone = true;
+        app.create.running = Some(token.clone());
+        let mut h = Harness::new(app);
+        h.resize(900, 600);
+        h.frame();
+        h.click(Role::Button, "Cloning repository");
+        h.click(Role::Button, "Hide progress");
+        h.frame();
+        assert!(!token.is_cancelled());
+        h.click(Role::Button, "Cloning repository");
+        h.click(Role::Button, "Cancel clone");
+        assert!(token.is_cancelled());
+    }
 
     #[test]
     fn clone_infers_one_child_and_rejects_paths() {

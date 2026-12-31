@@ -376,7 +376,7 @@ impl GitRillApp {
             &root,
             t!("action-custom-actions").to_string(),
             Some(toast),
-            false,
+            writes::Feedback::Foreground,
             move |info| {
                 let root = &info.root;
                 let (shell, flag) = if cfg!(windows) {

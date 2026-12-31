@@ -99,7 +99,24 @@ fn remote_context_menu_pushes_and_fetches() {
         .find(Role::Label, "Counting outgoing commits…")
         .is_none()
         && h.find(Role::Dialog, "Push Options").is_some()));
+    // Keep Git in flight until the progress window has been dismissed.
+    let hook = repo.join(".git/hooks/pre-push");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\ni=0; while [ $i -lt 100 ]; do i=$((i+1)); test -f .git/continue-push && exit 0; sleep 0.1; done\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     harness.click(Role::Button, "Push");
+    assert!(wait_until(&mut harness, |h| h
+        .find(Role::Button, "Hide progress")
+        .is_some()));
+    harness.click(Role::Button, "Hide progress");
+    harness.frame();
+    assert!(harness.find(Role::Button, "Hide progress").is_none());
+    assert!(harness.find(Role::Label, "Push").is_some());
+    std::fs::write(repo.join(".git/continue-push"), "").unwrap();
     assert!(
         wait_until(&mut harness, |h| {
             h.all(Role::Label)

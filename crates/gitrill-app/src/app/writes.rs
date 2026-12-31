@@ -9,7 +9,17 @@ pub(super) fn request_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+use std::time::{Duration, Instant};
+
+pub(super) enum Feedback {
+    Background,
+    Quick,
+    Foreground,
+    Commit,
+}
+
 pub(super) struct Write {
+    popup: Option<Instant>,
     id: u64,
     session: u64,
     name: String,
@@ -96,6 +106,7 @@ impl GitRillApp {
         self.writes.insert(
             root.to_owned(),
             Write {
+                popup: None,
                 id,
                 session: repo.session,
                 name: repo.name.clone(),
@@ -116,11 +127,17 @@ impl GitRillApp {
         root: &Path,
         label: String,
         toast: Option<String>,
-        commit: bool,
+        feedback: Feedback,
         task: impl FnOnce(&gitrill_git::RepoInfo) -> Result<(), GitError> + Send + 'static,
     ) {
-        let Some(id) = self.begin_write(root, label, toast, commit) else {
+        let Some(id) = self.begin_write(root, label, toast, matches!(feedback, Feedback::Commit))
+        else {
             return;
+        };
+        self.writes.get_mut(root).unwrap().popup = match feedback {
+            Feedback::Background => None,
+            Feedback::Quick => Some(Instant::now() + Duration::from_millis(400)),
+            Feedback::Foreground | Feedback::Commit => Some(Instant::now()),
         };
         let info = self
             .repos
@@ -157,7 +174,7 @@ impl GitRillApp {
             root,
             label.to_string(),
             Some(toast),
-            false,
+            Feedback::Foreground,
             move |info| discover_git(defaults).and_then(|git| task(&git, info)),
         );
     }
@@ -185,9 +202,65 @@ impl GitRillApp {
             &root,
             t!(label).to_string(),
             None,
-            kind == MutationKind::Commit,
+            if kind == MutationKind::Commit {
+                Feedback::Commit
+            } else {
+                Feedback::Quick
+            },
             move |info| discover_git(defaults).and_then(|git| task(&git, info)),
         );
+    }
+
+    // The popup belongs to the reservation. Dismissing it must never affect the
+    // task, its post-write refresh, or another tab's feedback.
+    pub(super) fn write_progress(&mut self, ui: &mut Ui<'_>) {
+        let Some(repo) = self.active_repo.and_then(|i| self.repos.get(i)) else {
+            return;
+        };
+        let Some(write) = self
+            .writes
+            .get_mut(&repo.path)
+            .filter(|w| self.page == Page::Repository && w.session == repo.session)
+        else {
+            return;
+        };
+        let Some(start) = write.popup else { return };
+        if let Some(wait) = start.checked_duration_since(Instant::now()) {
+            ui.request_repaint_after(wait);
+            return;
+        }
+        let (w, h) = ui.window_size();
+        let width = 320_f32.min(w - 32.);
+        ui.overlay(cpui::Place::At(w - width - 16., h - 136.))
+            .w(width)
+            .p(12)
+            .gap(6)
+            .rounded_lg()
+            .bg_surface()
+            .shadow_lg()
+            .children(|ui| {
+                ui.row().w_fill().items_center().gap(8).children(|ui| {
+                    ui.spinner();
+                    ui.text(&write.label)
+                        .font_semibold()
+                        .truncate()
+                        .w_fill()
+                        .tooltip(&write.label);
+                    if tool_button(ui, "progress-hide", I::Close, false, false) {
+                        write.popup = None;
+                    }
+                });
+                ui.text(if write.done.is_some() {
+                    t!("progress-refresh", repo = &write.name)
+                } else {
+                    t!("progress-running", repo = &write.name)
+                })
+                .muted()
+                .text_sm()
+                .truncate()
+                .w_fill();
+                ui.progress(None).w_fill();
+            });
     }
 
     pub(super) fn write_done(
@@ -362,10 +435,17 @@ mod tests {
         let b = app.repos[1].path.clone();
         app.active_repo = Some(0);
         let (tx, rx) = mpsc::channel();
-        app.spawn_write(&w, &a, "Push".into(), None, false, move |_| {
-            rx.recv_timeout(Duration::from_secs(10)).unwrap();
-            Err(GitError::Io("rejected".to_owned()))
-        });
+        app.spawn_write(
+            &w,
+            &a,
+            "Push".into(),
+            None,
+            Feedback::Foreground,
+            move |_| {
+                rx.recv_timeout(Duration::from_secs(10)).unwrap();
+                Err(GitError::Io("rejected".to_owned()))
+            },
+        );
         app.start_refresh(&w, 0);
         receive(&mut app, &w);
         assert!(app.repos[0].working.mutating);
@@ -405,7 +485,7 @@ mod tests {
             &root,
             "save".into(),
             Some("success".into()),
-            false,
+            Feedback::Foreground,
             |info| {
                 std::fs::write(info.root.join("saved"), "saved")
                     .map_err(|e| GitError::Io(e.to_string()))

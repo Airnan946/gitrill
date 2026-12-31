@@ -1505,6 +1505,7 @@ impl App for GitRillApp {
             self.write_notices.show(ui);
             self.status_bar(ui);
         });
+        self.write_progress(ui);
         self.home_dialogs(ui);
         self.create_progress(ui);
         self.create_dialog(ui, &waker);
