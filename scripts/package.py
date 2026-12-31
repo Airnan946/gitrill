@@ -97,6 +97,7 @@ def windows(binary, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("version")
     commands.add_parser("stage").add_argument("directory", type=Path)
     check = commands.add_parser("verify")
     check.add_argument("platform", choices=["linux", "macos", "windows"])
@@ -104,7 +105,9 @@ if __name__ == "__main__":
     commands.add_parser("windows").add_argument("binary", type=Path)
     args = parser.parse_args()
     try:
-        if args.command == "stage":
+        if args.command == "version":
+            print(licenses.check())
+        elif args.command == "stage":
             stage(args.directory)
         elif args.command == "verify":
             licenses.check()
