@@ -7,6 +7,7 @@ appearance-system = System
 appearance-light = Light
 appearance-dark = Dark
 
+language-system = Follow system
 language-label = Language
 
 welcome-title = GitRill

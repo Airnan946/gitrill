@@ -254,6 +254,10 @@ impl GitRillApp {
                                     ui.select(
                                         &mut self.language,
                                         &[
+                                            (
+                                                LanguageChoice::System,
+                                                t!("language-system").to_string().as_str(),
+                                            ),
                                             (LanguageChoice::English, "English"),
                                             (LanguageChoice::Chinese, "简体中文"),
                                             (LanguageChoice::Traditional, "繁體中文"),
@@ -261,8 +265,10 @@ impl GitRillApp {
                                     )
                                     .changed()
                                 }) {
-                                    self.prefs.language = Some(self.language.tag().into());
-                                    ui.set_language(self.language.tag());
+                                    let tag = self.language.tag();
+                                    self.prefs.language = (self.language != LanguageChoice::System)
+                                        .then(|| tag.to_owned());
+                                    ui.set_language(tag);
                                     save = true;
                                 }
                             });

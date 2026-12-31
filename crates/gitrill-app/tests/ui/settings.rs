@@ -530,3 +530,24 @@ fn settings_scrolls_to_keyboard_focus_and_keeps_close_visible() {
         h.key(cpui::Key::Escape);
     }
 }
+
+#[test]
+fn language_defaults_to_system_and_can_be_restored() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    let system = cpui::i18n::language();
+    cpui::i18n::set_language("en-US");
+    let mut h = Harness::new(GitRillApp::for_test());
+    h.shortcut(Shortcut::command(','));
+    h.settle();
+    let picker = h.all(Role::ComboBox)[0].center();
+    assert_eq!(h.all(Role::ComboBox)[0].node.value(), Some("Follow system"));
+    h.click_at(picker);
+    h.click(Role::ListBoxOption, "简体中文");
+    h.settle();
+    assert!(has_label(&mut h, "界面语言"));
+    h.click_at(h.all(Role::ComboBox)[0].center());
+    h.click(Role::ListBoxOption, "跟随系统");
+    h.settle();
+    assert_eq!(cpui::i18n::language(), system);
+}

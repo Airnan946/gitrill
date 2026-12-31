@@ -7,6 +7,7 @@ appearance-system = 跟随系统
 appearance-light = 浅色
 appearance-dark = 深色
 
+language-system = 跟随系统
 language-label = 语言
 
 welcome-title = GitRill

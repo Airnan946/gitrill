@@ -89,6 +89,7 @@ enum Page {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageChoice {
+    System,
     English,
     Chinese,
     Traditional,
@@ -97,6 +98,7 @@ pub enum LanguageChoice {
 impl LanguageChoice {
     fn tag(self) -> &'static str {
         match self {
+            LanguageChoice::System => crate::translations::system_tag(&cpui::preferred_languages()),
             LanguageChoice::English => "en-US",
             LanguageChoice::Chinese => "zh-CN",
             LanguageChoice::Traditional => "zh-TW",
@@ -104,16 +106,11 @@ impl LanguageChoice {
     }
 
     fn from_tag(tag: Option<&str>) -> LanguageChoice {
-        match tag {
-            Some(tag)
-                if ["zh-tw", "zh-hk", "zh-hant"]
-                    .iter()
-                    .any(|p| tag.to_ascii_lowercase().starts_with(p)) =>
-            {
-                LanguageChoice::Traditional
-            }
-            Some(tag) if tag.to_ascii_lowercase().starts_with("zh") => LanguageChoice::Chinese,
-            _ => LanguageChoice::English,
+        match tag.and_then(crate::translations::supported_tag) {
+            Some("zh-CN") => Self::Chinese,
+            Some("zh-TW") => Self::Traditional,
+            Some(_) => Self::English,
+            None => Self::System,
         }
     }
 }
@@ -778,9 +775,7 @@ impl GitRillApp {
         instance: Option<SingleInstance>,
         pending_open: Vec<PathBuf>,
     ) -> GitRillApp {
-        let current_language = cpui::i18n::language();
-        let language =
-            LanguageChoice::from_tag(prefs.language.as_deref().or(current_language.as_deref()));
+        let language = LanguageChoice::from_tag(prefs.language.as_deref());
         let (task_tx, task_rx) = mpsc::channel();
         GitRillApp {
             customize: Default::default(),
