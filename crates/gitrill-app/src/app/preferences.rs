@@ -2,7 +2,6 @@
 use super::*;
 use inspector::Read;
 
-const SIDEBAR: f32 = 200.;
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub(super) enum Section {
     General,
@@ -50,7 +49,7 @@ pub(super) fn setting_row(ui: &mut Ui<'_>, key: &str, controls: impl FnOnce(&mut
         });
 }
 
-fn panel_color(theme: cpui::Theme) -> cpui::Color {
+pub(super) fn panel_color(theme: cpui::Theme) -> cpui::Color {
     if theme.is_dark() {
         theme.surface.mix(theme.foreground, 0.04)
     } else {
@@ -82,7 +81,7 @@ fn category(ui: &mut Ui<'_>, key: &str, icon: I, active: bool) -> bool {
     sidebar::activated(ui, &r)
 }
 
-fn card(ui: &mut Ui<'_>, title: &str, draw: impl FnOnce(&mut Ui<'_>)) {
+pub(super) fn card(ui: &mut Ui<'_>, title: &str, draw: impl FnOnce(&mut Ui<'_>)) {
     let t = ui.theme();
     let bg = panel_color(t);
     ui.column().w_fill().gap(6).pb(18).children(|ui| {
@@ -104,9 +103,19 @@ impl GitRillApp {
         let side = panel_color(t);
         let mut close = false;
         chrome::dialog(ui, "preferences", t!("repo-settings"), |ui| {
+            // Allow for the icon, label inset and padding on both sides of the sidebar.
+            let sidebar = SECTIONS
+                .iter()
+                .map(|(_, key, _, _)| {
+                    ui.font_system()
+                        .measure(cpui::Font::ui(13.), &t!(*key).to_string())
+                        .ceil()
+                        + 60.
+                })
+                .fold(200_f32, f32::max);
             ui.overlay(cpui::Place::Center)
                 .w(800_f32.min(w * 0.94))
-                .h(560_f32.min(h * 0.88))
+                .h(734_f32.min(h * 0.88))
                 .rounded_lg()
                 .bg(t.surface)
                 .shadow_lg()
@@ -116,12 +125,12 @@ impl GitRillApp {
                         ui.column()
                             .w(t.radius_lg)
                             .mr(-t.radius_lg)
-                            .offset(SIDEBAR - t.radius_lg, 0)
+                            .offset(sidebar - t.radius_lg, 0)
                             .h_fill()
                             .bg(side)
                             .children(|_| {});
                         ui.column()
-                            .w(SIDEBAR)
+                            .w(sidebar)
                             .h_fill()
                             .rounded_lg()
                             .bg(side)
@@ -208,16 +217,13 @@ impl GitRillApp {
                                     ui.scroll()
                                         .fill()
                                         .scrollbar(cpui::Scrollbar::Auto)
-                                        .scrollbar_gutter()
                                         .children(|ui| {
-                                            ui.column().w_fill().px(20).pt(4).pb(12).children(
-                                                |ui| {
-                                                    if let Some(key) = self.persistence.warning() {
-                                                        ui.alert(t!(key)).warning();
-                                                    }
-                                                    self.settings_results(ui, &query);
-                                                },
-                                            );
+                                            ui.column().w_fill().px(20).pb(12).children(|ui| {
+                                                if let Some(key) = self.persistence.warning() {
+                                                    ui.alert(t!(key)).warning();
+                                                }
+                                                self.settings_results(ui, &query);
+                                            });
                                         });
                                 },
                             );
@@ -579,6 +585,7 @@ impl GitRillApp {
                         title,
                         &[
                             "update-auto",
+                            "update-auto-hint",
                             "update-check",
                             "update-route",
                             "update-history",
@@ -595,10 +602,18 @@ impl GitRillApp {
                     if matches(
                         filter,
                         title,
-                        &["about-description", "about-license", "about-project"],
+                        &[
+                            "about-description",
+                            "about-license",
+                            "about-project",
+                            "about-links",
+                            "about-notice",
+                            "about-third",
+                            "about-license-link",
+                        ],
                     ) {
                         found = true;
-                        card(ui, title, |ui| self.about(ui));
+                        save |= self.about(ui, query.is_empty());
                     }
                 }
                 Keys => {

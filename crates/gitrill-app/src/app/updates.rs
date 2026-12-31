@@ -53,6 +53,16 @@ struct Job {
     cancel: Arc<AtomicBool>,
     progress: Arc<AtomicU8>,
 }
+impl Job {
+    fn status(&self) -> &'static str {
+        match self.task {
+            Task::Download if self.progress.load(Ordering::Relaxed) == 100 => "update-verifying",
+            Task::Download => "update-downloading",
+            Task::Prepare => "update-preparing",
+            Task::Check | Task::History | Task::Restore => "update-checking",
+        }
+    }
+}
 #[derive(Default)]
 pub(super) struct Updates {
     schedule: Schedule,
@@ -350,23 +360,18 @@ impl GitRillApp {
     }
     pub(super) fn update_button(&mut self, ui: &mut Ui<'_>, bar: bool) {
         let u = &self.updates;
-        let mut label = format!("v{}", update::VERSION);
+        let mut label = format!("GitRill v{}", update::VERSION);
         let offer = u.offer.as_ref().filter(|o| o.release.newer());
-        let (action, key) = match u.job.as_ref().map(|j| j.task) {
-            Some(Task::Download) => {
-                let pct = u.job.as_ref().unwrap().progress.load(Ordering::Relaxed);
-                label.push_str(&format!(" · {pct}%"));
-                (
-                    None,
-                    if pct == 100 {
-                        "update-verifying"
-                    } else {
-                        "update-downloading"
-                    },
-                )
+        let (action, key) = match &u.job {
+            Some(job) => {
+                if job.task == Task::Download {
+                    let pct = job.progress.load(Ordering::Relaxed);
+                    label.push_str(&format!(" · {pct}%"));
+                }
+                let action =
+                    (!matches!(job.task, Task::Download | Task::Prepare)).then_some(Task::Check);
+                (action, job.status())
             }
-            Some(Task::Prepare) => (None, "update-preparing"),
-            Some(_) => (Some(Task::Check), "update-checking"),
             None if offer.is_some_and(|o| o.ready.is_some()) => {
                 label = t!("update-restart").to_string();
                 (Some(Task::Prepare), "update-restart")
@@ -387,12 +392,16 @@ impl GitRillApp {
             );
         }
         let clicked = if bar {
-            let button = ui
-                .button(&label)
-                .small()
-                .ghost()
-                .tooltip(&hint)
-                .aria_label(&hint);
+            let button =
+                ui.button(&label)
+                    .small()
+                    .ghost()
+                    .tooltip(&hint)
+                    .aria_label(if label == hint {
+                        label.clone()
+                    } else {
+                        format!("{label} · {hint}")
+                    });
             if u.job.is_some() {
                 button.icon_end(I::Refresh).clicked()
             } else if action == Some(Task::Download) {
@@ -401,8 +410,13 @@ impl GitRillApp {
                 button.clicked()
             }
         } else {
-            ui.button(&hint)
-                .primary()
+            let button = ui.button(&hint);
+            let button = if action == Some(Task::Check) {
+                button
+            } else {
+                button.primary()
+            };
+            button
                 .disabled(u.job.as_ref().is_some_and(|j| j.task != Task::Check))
                 .clicked()
         };
@@ -416,17 +430,55 @@ impl GitRillApp {
             }
         }
     }
-    pub(super) fn update_settings(&mut self, ui: &mut Ui<'_>) -> bool {
+    fn update_controls(&mut self, ui: &mut Ui<'_>, title: &str) -> bool {
         let mut save = false;
         ui.row()
             .w_fill()
-            .h(52)
+            .py(7)
+            .items_center()
+            .gap(12)
+            .children(|ui| {
+                ui.column().w_fill().gap(3).children(|ui| {
+                    ui.text(t!("update-auto"));
+                    ui.text(t!("update-auto-hint")).w_fill().text_sm().muted();
+                });
+                save = ui
+                    .switch(&mut self.prefs.auto_update_check, "")
+                    .aria_label(t!("update-auto"))
+                    .changed();
+            });
+        ui.separator();
+        ui.row()
+            .w_fill()
+            .py(7)
             .items_center()
             .gap(8)
             .children(|ui| {
-                ui.text(format!("GitRill v{}", update::VERSION))
-                    .font_semibold();
-                ui.spacer();
+                ui.column().w_fill().gap(3).children(|ui| {
+                    ui.text(title);
+                    let u = &self.updates;
+                    let offer = u.offer.as_ref().filter(|o| o.release.newer());
+                    let status = match u.job.as_ref() {
+                        Some(job) => job.status(),
+                        None => u.notice.unwrap_or(match offer {
+                            Some(o) if o.ready.is_some() => "update-ready",
+                            Some(_) => "update-available",
+                            None if u.offer.is_some() => "update-current",
+                            None => "update-unchecked",
+                        }),
+                    };
+                    if let Some(o) = offer
+                        && matches!(status, "update-available" | "update-ready")
+                    {
+                        let color = gitrill_ui::theme::selection_ink(&ui.theme());
+                        ui.text(format!("{}  {}", t!(status), o.release.tag))
+                            .text_sm()
+                            .w_fill()
+                            .text_color(color);
+                    } else {
+                        ui.text(t!(status)).text_sm().w_fill().muted();
+                    }
+                });
                 if let Some(job) = &self.updates.job {
                     ui.spinner();
                     if job.task == Task::Download {
@@ -438,21 +490,21 @@ impl GitRillApp {
                 }
                 self.update_button(ui, false);
             });
-        if let Some(key) = self.updates.notice {
-            ui.text(t!(key)).w_fill().muted().text_sm();
+        save
+    }
+    fn open_history(&mut self, ui: &mut Ui<'_>) {
+        self.updates.history_page = Some(0);
+        if self.updates.offer.is_some() {
+            self.run_update(ui, Task::History, true)
         }
+    }
+    pub(super) fn update_settings(&mut self, ui: &mut Ui<'_>) -> bool {
+        let mut save = self.update_controls(ui, &format!("GitRill v{}", update::VERSION));
         if let Some(o) = &self.updates.offer
             && o.release.newer()
         {
-            ui.text(&o.release.tag).font_semibold();
             notes(ui, &o.release.notes, self.language.tag() == "en-US");
         }
-        preferences::setting_row(ui, "update-auto", |ui| {
-            save |= ui
-                .switch(&mut self.prefs.auto_update_check, "")
-                .aria_label(t!("update-auto"))
-                .changed();
-        });
         ui.separator();
         ui.row()
             .w_fill()
@@ -466,10 +518,7 @@ impl GitRillApp {
                     .ghost()
                     .clicked()
                 {
-                    self.updates.history_page = Some(0);
-                    if self.updates.offer.is_some() {
-                        self.run_update(ui, Task::History, true)
-                    }
+                    self.open_history(ui);
                 }
                 ui.spacer();
                 if ui.button(t!("update-details")).ghost().clicked() {
@@ -580,37 +629,128 @@ impl GitRillApp {
             }
         });
     }
-    pub(super) fn about(&self, ui: &mut Ui<'_>) {
-        ui.row()
-            .w_fill()
-            .h(52)
-            .items_center()
-            .gap(10)
-            .children(|ui| {
-                let logo = self.updates.logo.get_or_init(|| {
-                    Bitmap::from_png(include_bytes!("../../../../logo.png")).expect("GitRill logo")
+    pub(super) fn about(&mut self, ui: &mut Ui<'_>, overview: bool) -> bool {
+        let mut save = false;
+        let bg = preferences::panel_color(ui.theme());
+        ui.column().w_fill().pb(20).children(|ui| {
+            ui.column()
+                .w_fill()
+                .h(164)
+                .items_center()
+                .justify_center()
+                .rounded_lg()
+                .bg(bg)
+                .gap(8)
+                .children(|ui| {
+                    let logo = self.updates.logo.get_or_init(|| {
+                        Bitmap::from_png(include_bytes!("../../../../logo.png"))
+                            .expect("GitRill logo")
+                    });
+                    ui.image(logo).size(70, 70);
+                    ui.text("GitRill")
+                        .text_size(20)
+                        .tooltip(t!("about-description"));
+                    ui.text(t!(
+                        "about-version",
+                        version = update::VERSION,
+                        arch = update::arch()
+                    ))
+                    .muted();
                 });
-                ui.image(logo).size(36, 36);
-                ui.text(format!("GitRill v{}", update::VERSION))
-                    .font_semibold();
+        });
+        // Search already returns the dedicated update section for matching queries.
+        if overview {
+            preferences::card(ui, "about-updates", |ui| {
+                save = self.update_controls(ui, &t!("settings-updates").to_string());
             });
-        ui.text(t!("about-description")).w_fill();
-        ui.text(env!("GITRILL_COPYRIGHT")).text_sm().muted();
-        ui.text(t!("about-license")).w_fill().text_sm().muted();
-        external(ui, "about-project", update::URL.into());
-        for (key, file) in [
-            ("about-license-link", "LICENSE-APACHE"),
-            ("about-notice", "NOTICE"),
-            ("about-third", "THIRD-PARTY-LICENSES.md"),
-        ] {
-            let branch = if update::KEY.is_empty() {
-                "main".into()
-            } else {
-                format!("v{}", update::VERSION)
-            };
-            external(ui, key, format!("{}/blob/{branch}/{file}", update::URL))
         }
+        preferences::card(ui, "about-links", |ui| {
+            let theme = ui.theme();
+            let muted = cpui::Theme {
+                foreground: theme.muted_foreground,
+                ..theme
+            };
+            if overview {
+                ui.row().w_fill().h(40).items_center().children(|ui| {
+                    ui.text(t!("update-history")).w_fill();
+                    if ui.with_theme(muted, |ui| {
+                        ui.button(t!("about-view"))
+                            .aria_label(t!("update-history"))
+                            .ghost()
+                            .icon_end(I::ChevronRight)
+                            .clicked()
+                    }) {
+                        self.open_history(ui);
+                    }
+                });
+                ui.separator();
+            }
+            let branch = document_ref(option_env!("GITHUB_REF"));
+            let project = update::URL
+                .strip_prefix("https://github.com/")
+                .unwrap_or(update::URL);
+            about_link(ui, "about-project", project, update::URL, muted);
+            let view = t!("about-view").to_string();
+            for (key, value, file) in [
+                ("about-license-link", "Apache-2.0", "LICENSE-APACHE"),
+                ("about-notice", "NOTICE", "NOTICE"),
+                ("about-third", &view, "THIRD-PARTY-LICENSES.md"),
+            ] {
+                ui.separator();
+                about_link(
+                    ui,
+                    key,
+                    value,
+                    &format!("{}/blob/{branch}/{file}", update::URL),
+                    muted,
+                );
+            }
+        });
+        ui.column().w_fill().items_center().gap(4).children(|ui| {
+            ui.text(env!("GITRILL_COPYRIGHT")).text_sm().muted();
+            ui.text(t!("about-license")).text_sm().muted();
+        });
+        save
     }
+}
+// Local previews can include the update key before a release tag exists.
+fn document_ref(github_ref: Option<&str>) -> &'static str {
+    const TAG: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+    if github_ref.and_then(|r| r.strip_prefix("refs/tags/")) == Some(TAG) {
+        TAG
+    } else {
+        "main"
+    }
+}
+
+fn about_link(ui: &mut Ui<'_>, key: &str, value: &str, url: &str, muted: cpui::Theme) {
+    ui.row().w_fill().h(40).items_center().children(|ui| {
+        ui.text(t!(key)).w_fill();
+        ui.with_theme(muted, |ui| {
+            if ui
+                .button(value)
+                .aria_label(t!(key))
+                .ghost()
+                .icon_end(I::ArrowUpRight)
+                .tooltip(url)
+                .clicked()
+            {
+                launch_link(ui, url);
+            }
+            if tool_button(ui, "update-copy", I::Copy, false, false) {
+                copy_link(ui, url);
+            }
+        });
+    });
+}
+fn launch_link(ui: &mut Ui<'_>, url: &str) {
+    if links::launch(url.to_string()).is_err() {
+        copy_link(ui, url);
+    }
+}
+fn copy_link(ui: &mut Ui<'_>, url: &str) {
+    ui.copy_text(url);
+    ui.toast(t!("toast-link-copied"));
 }
 fn external(ui: &mut Ui<'_>, key: &str, url: String) {
     ui.row()
@@ -625,15 +765,12 @@ fn external(ui: &mut Ui<'_>, key: &str, url: String) {
                 .icon_end(I::ArrowUpRight)
                 .tooltip(&url)
                 .clicked()
-                && links::launch(url.clone()).is_err()
             {
-                ui.copy_text(url.clone());
-                ui.toast(t!("toast-link-copied"));
+                launch_link(ui, &url);
             }
             ui.spacer();
             if tool_button(ui, "update-copy", I::Copy, false, false) {
-                ui.copy_text(url);
-                ui.toast(t!("toast-link-copied"));
+                copy_link(ui, &url);
             }
         });
 }
@@ -664,6 +801,15 @@ fn notes(ui: &mut Ui<'_>, n: &Notes, english: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn about_links_pin_only_the_matching_release_tag() {
+        let tag = format!("v{}", update::VERSION);
+        assert_eq!(document_ref(None), "main");
+        assert_eq!(document_ref(Some("refs/heads/main")), "main");
+        assert_eq!(document_ref(Some("refs/tags/other")), "main");
+        assert_eq!(document_ref(Some(&format!("refs/tags/{tag}"))), tag);
+    }
+
     #[test]
     fn auto_check_keeps_origin_across_sleep_and_clock_changes() {
         let mut s = Schedule::default();

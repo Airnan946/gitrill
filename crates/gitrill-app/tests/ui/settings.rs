@@ -575,16 +575,54 @@ fn updates_and_about_work_offline_in_all_locales() {
             h.settle();
             let key = h.get(Role::Button, &tr("settings-keys")).rect();
             assert_eq!((key.w, key.h), (24., 24.));
-            let check = h.get(Role::Button, &tr("update-check")).rect();
+            let status = format!(
+                "GitRill v{} · {}",
+                env!("CARGO_PKG_VERSION"),
+                tr("update-check")
+            );
+            let check = h.get(Role::Button, &status).rect();
             assert!(check.x < key.x && check.y >= height as f32 - 29.);
             h.click(Role::Button, &tr("repo-settings"));
             h.click(Role::Button, &tr("settings-updates"));
+            h.settle();
             h.click(Role::Button, &tr("update-history"));
             assert!(has_label(&mut h, &tr("update-installed")));
             h.click(Role::Button, &tr("update-back"));
             h.click(Role::Button, &tr("settings-about"));
             assert!(has_label(&mut h, "Copyright © 2026 GitRill contributors"));
-            assert!(h.find(Role::Button, &tr("update-history")).is_none());
+            h.settle();
+            let name = h.get(Role::Label, "GitRill").rect();
+            let arch = match std::env::consts::ARCH {
+                "aarch64" => "arm64",
+                "x86_64" => "x64",
+                _ => "unsupported",
+            };
+            let version = cpui::t!(
+                "about-version",
+                version = env!("CARGO_PKG_VERSION"),
+                arch = arch
+            );
+            let version = h.get(Role::Label, &version.to_string()).rect();
+            assert!((name.x + name.w * 0.5 - version.x - version.w * 0.5).abs() < 2.);
+            let toggle = h.get(Role::Switch, &tr("update-auto")).rect();
+            let history = h.get(Role::Button, &tr("update-history")).rect();
+            assert!(
+                name.y < version.y
+                    && version.y < toggle.y
+                    && toggle.y < history.y
+                    && history.y + history.h < height as f32
+            );
+            assert!(has_label(&mut h, &tr("update-auto-hint")));
+            assert!(h.find(Role::Button, &tr("about-project")).is_some());
+            h.click(Role::Switch, &tr("update-auto"));
+            h.click(Role::Button, &tr("update-history"));
+            assert!(has_label(&mut h, &tr("update-installed")));
+            h.click(Role::Button, &tr("update-back"));
+            h.click(Role::Button, &tr("settings-updates"));
+            assert_eq!(
+                h.get(Role::Switch, &tr("update-auto")).node.toggled(),
+                Some(cpui::accesskit::Toggled::False)
+            );
         }
     }
 }
