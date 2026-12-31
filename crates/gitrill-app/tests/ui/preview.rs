@@ -65,28 +65,28 @@ fn working_copy_previews_image_diff_modes() {
     harness.click(Role::Button, "Local Changes");
     assert!(
         wait_until(&mut harness, |h| {
-            h.find(Role::Button, "Side by side").is_some()
-                && h.find(Role::Button, "Difference").is_some()
+            h.find(Role::RadioButton, "Side by side").is_some()
+                && h.find(Role::RadioButton, "Difference").is_some()
                 && h.find(Role::Image, "Old").is_some()
                 && h.find(Role::Image, "New").is_some()
         }),
         "old and new images should render side by side"
     );
-    harness.click(Role::Button, "Difference");
+    harness.click(Role::RadioButton, "Difference");
     assert!(
         wait_until(&mut harness, |h| {
             h.find(Role::Image, "Old / New").is_some()
         }),
         "difference mode should render the pixel diff image"
     );
-    harness.click(Role::Button, "Swipe");
+    harness.click(Role::RadioButton, "Swipe");
     assert!(
         wait_until(&mut harness, |h| {
             h.find(Role::Slider, "Reveal").is_some() && h.find(Role::Image, "Old / New").is_some()
         }),
         "swipe mode should show a reveal slider and composite image"
     );
-    harness.click(Role::Button, "Overlay");
+    harness.click(Role::RadioButton, "Overlay");
     assert!(
         wait_until(&mut harness, |h| {
             h.find(Role::Slider, "Opacity").is_some() && h.find(Role::Image, "Old / New").is_some()

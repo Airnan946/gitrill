@@ -309,17 +309,14 @@ impl GitRillApp {
                         ui.text(&draft.sha).mono().text_sm().w_fill();
                     });
                 });
-                ui.row().w_fill().gap(6).children(|ui| {
-                    if nav_button(ui, t!("reset-soft"), draft.mode == ResetMode::Soft).clicked() {
-                        draft.mode = ResetMode::Soft;
-                    }
-                    if nav_button(ui, t!("reset-mixed"), draft.mode == ResetMode::Mixed).clicked() {
-                        draft.mode = ResetMode::Mixed;
-                    }
-                    if nav_button(ui, t!("reset-hard"), draft.mode == ResetMode::Hard).clicked() {
-                        draft.mode = ResetMode::Hard;
-                    }
-                });
+                ui.segmented(&mut draft.mode)
+                    .aria_label(t!("reset-mode"))
+                    .w_fill()
+                    .children(|group| {
+                        group.item(ResetMode::Soft, t!("reset-soft"));
+                        group.item(ResetMode::Mixed, t!("reset-mixed"));
+                        group.item(ResetMode::Hard, t!("reset-hard"));
+                    });
                 if draft.mode == ResetMode::Hard {
                     ui.alert(t!("reset-hard-warning")).danger();
                 }

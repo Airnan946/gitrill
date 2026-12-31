@@ -403,8 +403,21 @@ fn merges_branch_and_resets_from_commit_menu() {
         "reset dialog should open"
     );
     assert!(harness.find(Role::Label, local.trim()).is_some());
-    harness.click(Role::Button, "Hard");
+    let options = ["Soft", "Mixed", "Hard"].map(|name| harness.get(Role::RadioButton, name).rect());
+    for pair in options.windows(2) {
+        assert_eq!(pair[0].y, pair[1].y);
+        assert!((pair[0].w - pair[1].w).abs() < 1.);
+        let gap = pair[1].x - pair[0].x - pair[0].w;
+        assert!((0.0..=6.0).contains(&gap), "{pair:?}");
+    }
+    assert!(harness.all(Role::Alert).is_empty());
+    harness.click(Role::RadioButton, "Soft");
+    harness.key(cpui::Key::Right);
+    assert_eq!(harness.focused().unwrap().name(), Some("Mixed"));
+    harness.key(cpui::Key::Right);
     harness.frame();
+    assert_eq!(harness.focused().unwrap().name(), Some("Hard"));
+    assert!(repo.join("feature.txt").exists());
     let warning = harness.only(Role::Alert).rect();
     assert!(warning.y + warning.h < harness.get(Role::Button, "Reset").rect().y);
     harness.click(Role::Button, "Reset");
@@ -555,7 +568,7 @@ fn undo_and_reset_reject_head_changes_between_review_and_submit() {
     let target = h.get(Role::Button, "Reviewed change").center();
     h.secondary_click_at(target);
     h.click(Role::MenuItem, "Reset to Commit…");
-    h.click(Role::Button, "Hard");
+    h.click(Role::RadioButton, "Hard");
     run_git(
         &repo,
         &["commit", "--allow-empty", "-m", "New external change"],
@@ -699,4 +712,65 @@ fn long_merge_refs_wrap_without_hiding_the_confirmation() {
         }
     }
     assert_eq!(git_stdout(&repo, &["show-ref"]), before);
+}
+
+#[test]
+fn reset_mode_is_exclusive_and_cancelling_hard_preserves_the_worktree() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("review");
+    init_repo_with_history(&repo, "Main", "Other");
+    let before = git_stdout(&repo, &["rev-parse", "HEAD"]);
+    std::fs::write(repo.join("main.txt"), "unsaved edits").unwrap();
+    for (lang, menu, reset, cancel) in [
+        ("en-US", "Reset to Commit…", "Reset", "Cancel"),
+        ("zh-CN", "重置到该提交…", "重置", "取消"),
+        ("zh-TW", "重置到該提交…", "重置", "取消"),
+    ] {
+        cpui::i18n::set_language(lang);
+        for (width, height, scale, theme) in [
+            (900, 600, 1., gitrill_ui::light()),
+            (1280, 800, 2., gitrill_ui::dark()),
+        ] {
+            let mut h = Harness::with(
+                cpui_test::Setup::new()
+                    .size(width, height)
+                    .scale(scale)
+                    .theme(theme),
+                GitRillApp::for_test_open(repo.clone()),
+            );
+            assert!(wait_until(&mut h, |h| h
+                .find(Role::Button, "Base commit")
+                .is_some()));
+            h.secondary_click_at(h.get(Role::Button, "Base commit").center());
+            h.click(Role::MenuItem, menu);
+            for mode in ["Mixed", "Hard", "Soft", "Hard"] {
+                if mode != "Mixed" {
+                    h.click(Role::RadioButton, mode);
+                }
+                h.frame();
+                let selected: Vec<_> = h
+                    .all(Role::RadioButton)
+                    .into_iter()
+                    .filter(|e| e.node.toggled() == Some(cpui::accesskit::Toggled::True))
+                    .map(|e| e.name().unwrap().to_string())
+                    .collect();
+                assert_eq!(selected, [mode]);
+                assert_eq!(!h.all(Role::Alert).is_empty(), mode == "Hard");
+                let button = h.get(Role::Button, reset).rect();
+                assert!(button.y + button.h < height as f32);
+                if mode == "Hard" {
+                    let alert = h.only(Role::Alert).rect();
+                    assert!(alert.y + alert.h < button.y);
+                }
+            }
+            h.click(Role::Button, cancel);
+            assert_eq!(git_stdout(&repo, &["rev-parse", "HEAD"]), before);
+            assert_eq!(
+                std::fs::read_to_string(repo.join("main.txt")).unwrap(),
+                "unsaved edits"
+            );
+        }
+    }
 }

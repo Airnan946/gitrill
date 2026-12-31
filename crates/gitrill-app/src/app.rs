@@ -1377,17 +1377,15 @@ fn discover_git(defaults: GitDefaults) -> Result<Git, GitError> {
 }
 
 fn image_mode_buttons(ui: &mut Ui<'_>, mode: &mut ImageDiffMode) {
-    let options = [
-        (ImageDiffMode::SideBySide, t!("diff-image-side-by-side")),
-        (ImageDiffMode::Swipe, t!("diff-image-swipe")),
-        (ImageDiffMode::Overlay, t!("diff-image-overlay")),
-        (ImageDiffMode::Difference, t!("diff-image-difference")),
-    ];
-    for (value, label) in options {
-        if nav_button(ui, label, *mode == value).clicked() {
-            *mode = value;
-        }
-    }
+    ui.segmented(mode)
+        .small()
+        .aria_label(t!("diff-image-mode"))
+        .children(|group| {
+            group.item(ImageDiffMode::SideBySide, t!("diff-image-side-by-side"));
+            group.item(ImageDiffMode::Swipe, t!("diff-image-swipe"));
+            group.item(ImageDiffMode::Overlay, t!("diff-image-overlay"));
+            group.item(ImageDiffMode::Difference, t!("diff-image-difference"));
+        });
 }
 
 pub(crate) fn wrap_button(ui: &mut Ui<'_>, wrap: &mut bool) {
@@ -1431,14 +1429,6 @@ fn tool_button(
         button.clicked()
     } else {
         button.icon_only().clicked()
-    }
-}
-
-fn nav_button(ui: &mut Ui<'_>, label: impl std::fmt::Display, active: bool) -> cpui::Response {
-    if active {
-        ui.button(label).primary().small().response()
-    } else {
-        ui.button(label).ghost().small().response()
     }
 }
 

@@ -461,6 +461,29 @@ fn stage_and_unstage_all_in_partial_working_copy() {
         .filter(|e| e.name() == Some("M base.txt"))
         .count()
         == 2));
+    let row = h
+        .all(Role::Button)
+        .into_iter()
+        .find(|e| e.name() == Some("M base.txt"))
+        .unwrap()
+        .center();
+    h.click_at(row);
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::RadioButton, "Staged")
+        .is_some()));
+    h.click(Role::RadioButton, "Staged");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Unstage File")
+        .is_some()));
+    h.click(Role::RadioButton, "Unstaged");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Stage File")
+        .is_some()));
+    assert_eq!(git_stdout(&repo, &["show", ":base.txt"]), "staged\n");
+    assert_eq!(
+        std::fs::read_to_string(repo.join("base.txt")).unwrap(),
+        "unstaged\n"
+    );
     h.click(Role::Button, "Stage All");
     assert!(wait_until(&mut h, |h| h
         .find(Role::Button, "A new.txt")

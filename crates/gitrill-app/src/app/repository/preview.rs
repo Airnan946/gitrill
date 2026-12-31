@@ -27,17 +27,15 @@ impl WorkingPane {
                                 .w_fill();
                             if change.worktree != ChangeState::None
                                 && change.index != ChangeState::None
-                                && nav_button(ui, t!("diff-unstaged"), !staged).clicked()
                             {
-                                self.staged = false;
-                                self.staged_changed = true;
-                            }
-                            if change.worktree != ChangeState::None
-                                && change.index != ChangeState::None
-                                && nav_button(ui, t!("diff-staged"), staged).clicked()
-                            {
-                                self.staged = true;
-                                self.staged_changed = true;
+                                self.staged_changed |= ui
+                                    .segmented(&mut self.staged)
+                                    .small()
+                                    .aria_label(t!("diff-stage-view"))
+                                    .children(|group| {
+                                        group.item(false, t!("diff-unstaged"));
+                                        group.item(true, t!("diff-staged"));
+                                    });
                             }
                             if change.is_conflicted()
                                 && ui
