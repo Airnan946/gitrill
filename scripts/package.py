@@ -2,8 +2,10 @@
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import shutil
+import subprocess
 import stat
 import tarfile
 import tempfile
@@ -83,6 +85,7 @@ def windows(binary, output):
         archive = Path(tmp) / name
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
             bundle.write(binary, "gitrill.exe")
+            bundle.writestr("gitrill.portable", "1\n")
             for filename in licenses.DISTRIBUTION_FILES:
                 bundle.write(licenses.ROOT / filename, filename)
         verify(archive, "windows")
@@ -90,6 +93,38 @@ def windows(binary, output):
         checksum = Path(tmp) / (name + ".sha256")
         checksum.write_bytes(f"{digest}  {name}\n".encode("ascii"))
         archive.replace(output / name)
+        checksum.replace(output / checksum.name)
+    return output / name
+
+
+def windows_installer(binary, output):
+    version = licenses.check()
+    arch = windows_arch(binary)
+    if arch not in ("x86_64", "aarch64"):
+        raise ValueError("Expected a 64-bit Windows executable")
+    tool = shutil.which("makensis")
+    if not tool and os.name == "nt":
+        tool = Path(os.environ["ProgramFiles(x86)"]) / "NSIS/makensis.exe"
+    if not tool:
+        raise ValueError("Install NSIS 3 to create Windows installers")
+    name = f"gitrill-{version}-windows-{arch}-setup.exe"
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
+        work = Path(tmp)
+        for filename in licenses.DISTRIBUTION_FILES:
+            shutil.copyfile(licenses.ROOT / filename, work / filename)
+        shutil.copyfile(binary, work / "gitrill.exe")
+        shutil.copyfile(licenses.ROOT / "crates/gitrill-app/assets/gitrill.ico", work / "gitrill.ico")
+        shutil.copyfile(licenses.ROOT / "scripts/installer.nsi", work / "installer.nsi")
+        opt = "/" if os.name == "nt" else "-"
+        subprocess.run([tool, opt + "V2", opt + "DVERSION=" + version, opt + "DARCH=" + arch,
+                        "installer.nsi"], cwd=work, check=True)
+        setup = work / "GitRillBundle.exe"
+        windows_arch(setup)  # NSIS bootstrapper, separate from the target executable
+        digest = hashlib.sha256(setup.read_bytes()).hexdigest()
+        checksum = work / (name + ".sha256")
+        checksum.write_bytes(f"{digest}  {name}\n".encode("ascii"))
+        setup.replace(output / name)
         checksum.replace(output / checksum.name)
     return output / name
 
@@ -102,7 +137,9 @@ if __name__ == "__main__":
     check = commands.add_parser("verify")
     check.add_argument("platform", choices=["linux", "macos", "windows"])
     check.add_argument("archive", type=Path)
-    commands.add_parser("windows").add_argument("binary", type=Path)
+    win = commands.add_parser("windows")
+    win.add_argument("binary", type=Path)
+    win.add_argument("--installer", action="store_true")
     args = parser.parse_args()
     try:
         if args.command == "version":
@@ -113,6 +150,9 @@ if __name__ == "__main__":
             licenses.check()
             verify(args.archive, args.platform)
         else:
-            print(windows(args.binary, licenses.ROOT / "target/package"))
+            output = licenses.ROOT / "target/package"
+            print(windows(args.binary, output))
+            if args.installer:
+                print(windows_installer(args.binary, output))
     except (OSError, ValueError, zipfile.BadZipFile, tarfile.TarError) as error:
         raise SystemExit(str(error)) from error

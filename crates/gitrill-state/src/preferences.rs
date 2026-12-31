@@ -218,7 +218,13 @@ pub fn config_dir() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         home_dir().map(|home| home.join("Library/Application Support").join(APP_DIR_NAME))
     } else if cfg!(windows) {
-        std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join(APP_DIR_NAME))
+        std::env::current_exe()
+            .ok()
+            .as_deref()
+            .and_then(portable_dir)
+            .or_else(|| {
+                std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join(APP_DIR_NAME))
+            })
     } else {
         if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME")
             && !xdg.is_empty()
@@ -229,6 +235,13 @@ pub fn config_dir() -> Option<PathBuf> {
     }
 }
 
+fn portable_dir(executable: &Path) -> Option<PathBuf> {
+    let dir = executable.parent()?;
+    dir.join("gitrill.portable")
+        .is_file()
+        .then(|| dir.join("data"))
+}
+
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
@@ -236,6 +249,15 @@ fn home_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_storage_requires_an_adjacent_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("gitrill.exe");
+        assert!(portable_dir(&exe).is_none());
+        std::fs::write(dir.path().join("gitrill.portable"), "1").unwrap();
+        assert_eq!(portable_dir(&exe), Some(dir.path().join("data")));
+    }
 
     #[test]
     fn deleting_a_group_keeps_older_repositories_available() {

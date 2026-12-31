@@ -46,6 +46,8 @@ express or implied warranty, and with no claim as to its
 suitability for any purpose.
 ```
 
+**Packaging tools.** The Windows installer uses [NSIS](https://nsis.sourceforge.io/License) with its default zlib compression. The Linux AppImage includes the [Type 2 runtime 20251108](https://github.com/AppImage/type2-runtime/tree/20251108). Its license and embedded library references are included in `usr/share/doc/gitrill/LICENSE-AppImage-runtime` inside the image. The runtime and its build scripts are available at the linked revision.
+
 **Linux.** The Wayland backend of `winit` uses the [KWin blur bindings](https://github.com/rust-windowing/winit/blob/e9809ef54b18499bb4f2cac945719ecc2a61061b/src/platform_impl/linux/wayland/types/kwin_blur.rs). The Rust crate `wayland-protocols-plasma` declares MIT. Its [blur.xml](https://docs.rs/crate/wayland-protocols-plasma/0.3.12/source/plasma-wayland-protocols/src/protocols/blur.xml) carries LGPL-2.1-or-later. The inventory includes the protocol notices and `COPYING.LIB`. Review the actual generated bindings and distribution requirements for each Linux release.
 
 ## Additional MIT notices
@@ -84,4 +86,4 @@ SOFTWARE.
 
 After dependency changes, run `python3 scripts/licenses.py` and review the diff against the direct dependencies, nested assets and upstream notices above. Run `python3 scripts/licenses.py --check` to detect a stale generated file. This check compares files only. It cannot determine which components a particular build ships or resolve terms for new assets.
 
-Desktop distributions include `LICENSE-APACHE`, `NOTICE`, `THIRD-PARTY-LICENSES.md` and `LICENSE-THIRD-PARTY.txt`. The macOS and Linux packaging scripts and the Windows GNU build script check the archived files against the workspace. For native Windows builds, run `python -B scripts/package.py windows target/release/gitrill.exe` after building. To verify an existing archive from the same source tree, run `python -B scripts/package.py verify <macos|linux|windows> <archive>`.
+Desktop distributions include `LICENSE-APACHE`, `NOTICE`, `THIRD-PARTY-LICENSES.md` and `LICENSE-THIRD-PARTY.txt`. The macOS and Linux packaging scripts and the Windows GNU build script check the archived files against the workspace. For native Windows builds, run `python -B scripts/package.py windows target/release/gitrill.exe --installer` with NSIS 3 after building. To verify an existing archive from the same source tree, run `python -B scripts/package.py verify <macos|linux|windows> <archive>`.

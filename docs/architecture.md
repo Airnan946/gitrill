@@ -20,7 +20,7 @@ GitRill 用 Rust 和 CPUI 构建原生桌面界面。仓库数据由本机 Git �
 
 [应用入口](../crates/gitrill-app/src/lib.rs)先解析命令行。Git 发起的认证、提交消息编辑和变基编辑由[回调入口](../crates/gitrill-app/src/hidden.rs)独立处理，避免被主窗口的单实例机制转发。普通启动加载 Fluent 语言资源与偏好，随后创建窗口或把打开请求转交给已有实例。
 
-[偏好存储](../crates/gitrill-state/src/preferences.rs)管理配置目录和 JSON 文件。[应用层](../crates/gitrill-app/src/app/persistence.rs)合并连续修改，串行写入临时文件并替换原文件，正常退出时完成待保存的修改。读取失败时保护原文件。三种语言的界面文案位于 [locales](../crates/gitrill-app/locales)。
+[偏好存储](../crates/gitrill-state/src/preferences.rs)管理配置目录和 JSON 文件。显式设置的 `GITRILL_CONFIG_DIR` 优先。Windows 便携版通过可执行文件旁的 `gitrill.portable` 标志使用同目录下的 `data` 保存偏好，安装版继续使用系统配置目录。[应用层](../crates/gitrill-app/src/app/persistence.rs)合并连续修改，串行写入临时文件并替换原文件，正常退出时完成待保存的修改。读取失败时保护原文件。三种语言的界面文案位于 [locales](../crates/gitrill-app/locales)。
 
 ## 从打开仓库到显示页面
 

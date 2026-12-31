@@ -12,4 +12,4 @@ test -f "$gcc" && test -f "$mingw" || { echo "Missing MinGW-w64 libraries" >&2; 
 cargo rustc --locked --release -p gitrill-app --bin gitrill --target x86_64-pc-windows-gnu -- \
   -C link-self-contained=yes -C linker=rust-lld \
   -L "native=$(dirname "$(realpath "$mingw")")" -L "native=$(dirname "$gcc")"
-python3 -B scripts/package.py windows target/x86_64-pc-windows-gnu/release/gitrill.exe
+python3 -B scripts/package.py windows target/x86_64-pc-windows-gnu/release/gitrill.exe --installer

@@ -89,6 +89,19 @@ class PackageTests(unittest.TestCase):
                 licenses.check_notices(self.root)
 
     @patch("licenses.check", return_value="0.1.0")
+    def test_windows_arm64_is_detected_from_payload(self, _check):
+        binary = self.root / "gitrill.exe"
+        header = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0"
+        binary.write_bytes(header + b"\x64\xaa")
+        self.assertEqual(package.windows_arch(binary), "aarch64")
+        binary.write_bytes(header + b"\x4c\x01")
+        with self.assertRaisesRegex(ValueError, "64-bit"):
+            package.windows_installer(binary, self.root)
+        binary.write_bytes(header + b"\x00\x00")
+        with self.assertRaisesRegex(ValueError, "Unknown"):
+            package.windows_arch(binary)
+
+    @patch("licenses.check", return_value="0.1.0")
     def test_windows_package_includes_executable_and_checksum(self, _check):
         binary = self.root / "gitrill.exe"
         binary.write_bytes(b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0\x64\x86")
@@ -96,6 +109,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(path.name, "gitrill-0.1.0-windows-x86_64.zip")
         with zipfile.ZipFile(path) as bundle:
             self.assertEqual(bundle.read(binary.name), binary.read_bytes())
+            self.assertEqual(bundle.read("gitrill.portable"), b"1\n")
         expected = hashlib.sha256(path.read_bytes()).hexdigest() + "  " + path.name + "\n"
         self.assertEqual(path.with_suffix(".zip.sha256").read_text(), expected)
         with patch("package.verify", side_effect=ValueError("bad notices")):
