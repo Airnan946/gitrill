@@ -40,6 +40,18 @@ impl Review {
         app.active_repo()
             .is_some_and(|r| r.session == self.session && self.root == r.path)
     }
+    pub(super) fn show_head(&self, ui: &mut Ui<'_>, with_subject: bool) {
+        chrome::review_ref(
+            ui,
+            "review-local",
+            self.branch.as_deref().unwrap_or("HEAD"),
+            self.head.as_deref(),
+        );
+        if with_subject {
+            chrome::review_subject(ui, &self.subject);
+        }
+    }
+
     pub fn summary(&self) -> String {
         let branch = self.branch.as_deref().unwrap_or("HEAD");
         match self.head.as_deref() {
@@ -140,7 +152,7 @@ impl GitRillApp {
                     ui.text(t!(chrome::operation_label(review.operation.kind)))
                         .font_semibold();
                 }
-                ui.text(review.summary()).w_fill().line_clamp(3);
+                chrome::review_panel(ui, 0., |ui| review.show_head(ui, true));
                 if danger {
                     ui.alert(t!(hint)).warning();
                 } else {

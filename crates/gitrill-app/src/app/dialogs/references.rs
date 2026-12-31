@@ -300,12 +300,15 @@ impl GitRillApp {
         let mut cancel = false;
         chrome::dialog(ui, "reset-commit", t!("reset-commit-title"), |ui| {
             ui.column().w_fill().gap(10).children(|ui| {
-                if let Some(review) = &self.reset_repo {
-                    ui.text(review.summary()).w_fill().line_clamp(2);
-                }
-                ui.text(format_args!("{}: {}", t!("reset-target"), draft.sha))
-                    .text_sm()
-                    .muted();
+                chrome::review_panel(ui, 0., |ui| {
+                    if let Some(review) = &self.reset_repo {
+                        review.show_head(ui, true);
+                    }
+                    ui.separator();
+                    chrome::review_row(ui, "reset-target", |ui| {
+                        ui.text(&draft.sha).mono().text_sm().w_fill();
+                    });
+                });
                 ui.row().w_fill().gap(6).children(|ui| {
                     if nav_button(ui, t!("reset-soft"), draft.mode == ResetMode::Soft).clicked() {
                         draft.mode = ResetMode::Soft;

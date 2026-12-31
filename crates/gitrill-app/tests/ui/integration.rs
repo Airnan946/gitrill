@@ -359,8 +359,17 @@ fn merges_branch_and_resets_from_commit_menu() {
     );
     harness.click(Role::MenuItem, "Merge into Current");
     assert!(harness.find(Role::Dialog, "Merge branch").is_some());
-    assert!(has_label(&mut harness, "Merge from  feature"));
-    assert!(has_label(&mut harness, "Current branch  main"));
+    let local = git_stdout(&repo, &["rev-parse", "main"]);
+    let source = git_stdout(&repo, &["rev-parse", "feature"]);
+    let current = harness.get(Role::Label, "main").rect();
+    let from = harness.get(Role::Label, "feature").rect();
+    assert_eq!(current.x, from.x);
+    assert!(current.y < from.y);
+    for (branch, head) in [(current, &local), (from, &source)] {
+        let sha = harness.get(Role::Label, &head[..12]).rect();
+        assert!(branch.x + branch.w < sha.x);
+        assert!((branch.y + branch.h / 2. - sha.y - sha.h / 2.).abs() < 1.);
+    }
     harness.click(Role::Button, "Merge branch");
     assert!(
         wait_until(&mut harness, |h| {
@@ -393,8 +402,11 @@ fn merges_branch_and_resets_from_commit_menu() {
         }),
         "reset dialog should open"
     );
+    assert!(harness.find(Role::Label, local.trim()).is_some());
     harness.click(Role::Button, "Hard");
     harness.frame();
+    let warning = harness.only(Role::Alert).rect();
+    assert!(warning.y + warning.h < harness.get(Role::Button, "Reset").rect().y);
     harness.click(Role::Button, "Reset");
     assert!(
         wait_until(&mut harness, |h| {
@@ -526,10 +538,11 @@ fn undo_and_reset_reject_head_changes_between_review_and_submit() {
     h.shortcut(Shortcut::command('p'));
     h.type_text("Undo Last Commit");
     h.click(Role::Button, "Undo Last Commit…");
-    assert!(has_label(
-        &mut h,
-        &format!("{}] Reviewed change", &expected[..8])
-    ));
+    assert!(h.find(Role::Label, &expected[..12]).is_some());
+    let branch = h.get(Role::Label, "main").rect();
+    let summary = h.get(Role::Label, "Reviewed change").rect();
+    assert_eq!(branch.x, summary.x);
+    assert!(branch.y + branch.h < summary.y);
     h.click(Role::Button, "Cancel");
     assert_eq!(git_stdout(&repo, &["rev-parse", "HEAD"]), expected);
     h.shortcut(Shortcut::command('p'));
@@ -637,4 +650,53 @@ fn binary_conflict_warns_about_deletion_before_staging_in_each_language() {
         assert_eq!(std::fs::read(repo.join("asset")).unwrap(), [0, 2]);
     }
     cpui::i18n::set_language("en-US");
+}
+
+#[test]
+fn long_merge_refs_wrap_without_hiding_the_confirmation() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("merge");
+    init_repo_with_history(&repo, "Main", "Feature");
+    let prefix = "release-跨平台-application-integration-accessibility-verification-";
+    let local = format!("{prefix}stable");
+    let source = format!("{prefix}candidate");
+    run_git(&repo, &["branch", "-m", "main", &local]);
+    run_git(&repo, &["branch", "-m", "feature", &source]);
+    let before = git_stdout(&repo, &["show-ref"]);
+    for (lang, menu, submit) in [
+        ("en-US", "Merge into Current", "Merge branch"),
+        ("zh-CN", "合并到当前分支", "合并分支"),
+        ("zh-TW", "合併到目前分支", "合併分支"),
+    ] {
+        cpui::i18n::set_language(lang);
+        for (w, height, scale, theme) in [
+            (900, 600, 1., gitrill_ui::light()),
+            (1280, 800, 2., gitrill_ui::dark()),
+        ] {
+            let mut h = Harness::with(
+                cpui_test::Setup::new()
+                    .size(w, height)
+                    .scale(scale)
+                    .theme(theme),
+                GitRillApp::for_test_open(repo.clone()),
+            );
+            let branch = format!("○ {source}");
+            assert!(wait_until(&mut h, |h| h
+                .find(Role::Button, &branch)
+                .is_some()));
+            h.secondary_click_at(h.get(Role::Button, &branch).center());
+            h.click(Role::MenuItem, menu);
+            let current = h.get(Role::Label, &local).rect();
+            let from = h.get(Role::Label, &source).rect();
+            let button = h.get(Role::Button, submit).rect();
+            assert!(current.h > 24. && from.h > 24.);
+            assert!(current.y + current.h < from.y);
+            assert!(from.y + from.h < button.y && button.y + button.h < height as f32);
+            h.key(cpui::Key::Escape);
+            assert!(h.find(Role::Dialog, submit).is_none());
+        }
+    }
+    assert_eq!(git_stdout(&repo, &["show-ref"]), before);
 }

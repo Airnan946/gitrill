@@ -91,7 +91,10 @@ impl GitRillApp {
                         ui.text(t!("read-cancelled"));
                     }
                 }
-                close = ui.button(t!("action-cancel")).clicked();
+                chrome::dialog_actions(ui, |ui| {
+                    ui.spacer();
+                    close = ui.button(t!("action-cancel")).ghost().clicked();
+                });
             });
             false
         };

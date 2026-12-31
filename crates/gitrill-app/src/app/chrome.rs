@@ -901,6 +901,14 @@ pub(super) fn review_row(ui: &mut Ui<'_>, label: &'static str, draw: impl FnOnce
     });
 }
 
+pub(super) fn review_subject(ui: &mut Ui<'_>, subject: &str) {
+    if !subject.is_empty() {
+        review_row(ui, "review-subject", |ui| {
+            ui.text(subject).w_fill().line_clamp(3).tooltip(subject);
+        });
+    }
+}
+
 pub(super) fn review_ref(ui: &mut Ui<'_>, label: &'static str, name: &str, head: Option<&str>) {
     review_row(ui, label, |ui| {
         ui.text(name).w_fill().font_semibold().tooltip(name);

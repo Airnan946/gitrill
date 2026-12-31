@@ -115,91 +115,28 @@ impl GitRillApp {
         let editing = matches!(pending.operation, Operation::Commit(CommitOp::Edit));
         chrome::dialog(ui, "history-action", t!(title), |ui| {
             ui.column().w_fill().gap(12).children(|ui| {
-                if matches!(pending.operation, Operation::Branch(_)) {
-                    ui.text(format!(
-                        "{}  {} [{}]",
-                        t!("review-local"),
-                        pending.current.as_deref().unwrap_or("HEAD"),
-                        pending
-                            .review
-                            .head
-                            .as_deref()
-                            .unwrap_or("")
-                            .chars()
-                            .take(12)
-                            .collect::<String>()
-                    ))
-                    .w_fill()
-                    .font_semibold();
-                } else {
-                    ui.row().w_fill().gap(8).items_center().children(|ui| {
-                        ui.icon(I::GitBranch);
-                        ui.text(pending.current.as_deref().unwrap_or("HEAD"))
-                            .font_semibold()
-                            .truncate();
-                    });
-                }
                 ui.text(t!(notice)).muted().w_fill();
-                match &mut pending.operation {
-                    Operation::Branch(op) if *op != BranchOp::Rebase => {
-                        let choices: Vec<_> = repo
-                            .snapshot
-                            .branches
-                            .iter()
-                            .filter(|b| b.is_local && !b.is_current)
-                            .map(|b| (b.name.clone(), b.name.as_str()))
-                            .collect();
-                        gitrill_ui::theme::field(ui, |ui| {
-                            ui.select(&mut pending.target, &choices).w_fill();
-                        });
-                        ui.text(format!("{}  {}", t!("review-merge"), pending.target))
-                            .w_fill()
-                            .font_semibold();
-                        let mut no_ff = *op == BranchOp::MergeNoFF;
-                        if ui.checkbox(&mut no_ff, t!("merge-noff")).changed() {
-                            *op = if no_ff {
-                                BranchOp::MergeNoFF
+                let merge = matches!(
+                    pending.operation,
+                    Operation::Branch(BranchOp::Merge | BranchOp::MergeNoFF)
+                );
+                if merge || matches!(pending.operation, Operation::Switch) {
+                    let choices: Vec<_> = repo
+                        .snapshot
+                        .branches
+                        .iter()
+                        .filter(|b| b.is_local && !b.is_current)
+                        .map(|b| (b.name.clone(), b.name.as_str()))
+                        .collect();
+                    gitrill_ui::theme::field(ui, |ui| {
+                        ui.select(&mut pending.target, &choices)
+                            .aria_label(t!(if merge {
+                                "review-merge"
                             } else {
-                                BranchOp::Merge
-                            };
-                        }
-                    }
-                    Operation::Commit(_) => {
-                        ui.text(&pending.target).mono().muted().text_sm();
-                        if editing {
-                            gitrill_ui::theme::field(ui, |ui| {
-                                ui.text_input(&mut pending.subject)
-                                    .aria_label(t!("commit-summary"))
-                                    .w_fill()
-                                    .autofocus();
-                            });
-                        } else {
-                            ui.text(&pending.subject)
-                                .font_semibold()
-                                .w_fill()
-                                .line_clamp(3);
-                        }
-                    }
-                    Operation::Switch => {
-                        let choices: Vec<_> = repo
-                            .snapshot
-                            .branches
-                            .iter()
-                            .filter(|b| b.is_local && !b.is_current)
-                            .map(|b| (b.name.clone(), b.name.as_str()))
-                            .collect();
-                        gitrill_ui::theme::field(ui, |ui| {
-                            ui.select(&mut pending.target, &choices).w_fill();
-                        });
-                    }
-                    Operation::Track(remote) => {
-                        ui.text(format_args!("{remote}/{}", pending.target))
-                            .font_semibold()
+                                "review-destination"
+                            }))
                             .w_fill();
-                    }
-                    _ => {
-                        ui.text(&pending.target).font_semibold().w_fill();
-                    }
+                    });
                 }
                 let current = pending.operation.resolve(repo, &pending.target);
                 if pending.target != previous_target {
@@ -208,12 +145,56 @@ impl GitRillApp {
                 let stale = !pending.review.matches(&repo.snapshot)
                     || pending.identity.is_none()
                     || pending.identity != current;
+                chrome::review_panel(ui, 0., |ui| {
+                    pending.review.show_head(ui, false);
+                    let sha = pending.identity.as_ref().map(|target| target.commit());
+                    match &pending.operation {
+                        Operation::Commit(_) | Operation::Detach => {
+                            chrome::review_row(ui, "review-commit", |ui| {
+                                ui.text(&pending.target).mono().text_sm().w_fill();
+                            });
+                            if !editing {
+                                chrome::review_subject(ui, &pending.subject);
+                            }
+                        }
+                        Operation::Track(remote) => {
+                            chrome::review_ref(
+                                ui,
+                                "review-target",
+                                &format!("{remote}/{}", pending.target),
+                                sha,
+                            );
+                        }
+                        op => {
+                            let label = match op {
+                                Operation::Branch(BranchOp::Rebase) => "review-onto",
+                                Operation::Branch(_) => "review-merge",
+                                _ => "review-destination",
+                            };
+                            chrome::review_ref(ui, label, &pending.target, sha);
+                        }
+                    }
+                });
+                if merge {
+                    let mut no_ff =
+                        matches!(pending.operation, Operation::Branch(BranchOp::MergeNoFF));
+                    if ui.checkbox(&mut no_ff, t!("merge-noff")).changed() {
+                        pending.operation = Operation::Branch(if no_ff {
+                            BranchOp::MergeNoFF
+                        } else {
+                            BranchOp::Merge
+                        });
+                    }
+                } else if editing {
+                    gitrill_ui::theme::field(ui, |ui| {
+                        ui.text_input(&mut pending.subject)
+                            .aria_label(t!("commit-summary"))
+                            .w_fill()
+                            .autofocus();
+                    });
+                }
                 if stale {
                     ui.alert(t!("checkout-target-changed")).warning();
-                } else if let Some(target) = &pending.identity
-                    && !matches!(target, RevisionTarget::Commit(_))
-                {
-                    ui.text(target.commit()).mono().text_sm().muted().truncate();
                 }
                 chrome::dialog_actions(ui, |ui| {
                     ui.spacer();
