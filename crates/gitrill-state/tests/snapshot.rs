@@ -120,8 +120,8 @@ fn loads_snapshot_of_repository_with_changes_and_commits() {
     assert!(snapshot.stashes.is_empty());
     assert_eq!(snapshot.worktrees.len(), 1);
     assert_eq!(
-        snapshot.worktrees[0].path,
-        std::fs::canonicalize(&repo.root).unwrap().to_string_lossy()
+        std::fs::canonicalize(&snapshot.worktrees[0].path).unwrap(),
+        std::fs::canonicalize(&repo.root).unwrap()
     );
     assert!(snapshot.submodules.is_empty());
     assert!(

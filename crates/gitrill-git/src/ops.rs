@@ -638,16 +638,14 @@ impl Git {
             .join(format!("gitrill-rebase-todo-{}", std::process::id()));
         std::fs::write(&todo_path, todo)
             .map_err(|err| GitError::Io(format!("cannot write rebase todo: {err}")))?;
-        let sequence_editor = if cfg!(windows) {
-            "cmd /C copy /Y \"%GITRILL_REBASE_TODO%\" \"%1\" >NUL"
-        } else {
-            "sh -c 'cat \"$GITRILL_REBASE_TODO\" > \"$1\"' sh"
-        };
+        // Git for Windows also invokes sequence editors through its POSIX shell.
+        // The generated todo path is the first positional argument, not a cmd batch variable.
+        let sequence_editor = r#"sh -c 'cat "$GITRILL_REBASE_TODO" > "$1"' sh"#;
         let mut command = self
             .command(&repo.root)
             .editor(EditorMode::Core)
             .env("GIT_SEQUENCE_EDITOR", sequence_editor)
-            .env("GITRILL_REBASE_TODO", todo_path.as_os_str())
+            .env("GITRILL_REBASE_TODO", crate::repo::git_path(&todo_path))
             .args(["rebase", "-i"]);
         command = match upstream.map(str::trim).filter(|value| !value.is_empty()) {
             Some(upstream) => command.arg(upstream),
@@ -1085,9 +1083,7 @@ impl Git {
         init: bool,
         recursive: bool,
     ) -> Result<String, GitError> {
-        let mut command =
-            self.command(&repo.root)
-                .args(["--literal-pathspecs", "submodule", "update"]);
+        let mut command = self.command(&repo.root).args(["submodule", "update"]);
         if init {
             command = command.arg("--init");
         }
@@ -1096,7 +1092,7 @@ impl Git {
         }
         if let Some(path) = path {
             self.submodule_targets(repo, Some(path), false)?;
-            command = command.args(["--", path]);
+            command = command.arg("--").arg(format!(":(literal){path}"));
         }
         let output = command.run()?.into_success()?;
         Ok(output.trim().to_owned())
@@ -1107,7 +1103,8 @@ impl Git {
         self.submodule_targets(repo, Some(path), false)?;
         let output = self
             .command(&repo.root)
-            .args(["--literal-pathspecs", "submodule", "init", "--", path])
+            .args(["submodule", "init", "--"])
+            .arg(format!(":(literal){path}"))
             .run()?
             .into_success()?;
         Ok(output.trim().to_owned())
@@ -1130,15 +1127,13 @@ impl Git {
         path: Option<&str>,
         recursive: bool,
     ) -> Result<String, GitError> {
-        let mut command =
-            self.command(&repo.root)
-                .args(["--literal-pathspecs", "submodule", "sync"]);
+        let mut command = self.command(&repo.root).args(["submodule", "sync"]);
         if recursive {
             command = command.arg("--recursive");
         }
         if let Some(path) = path {
             self.submodule_targets(repo, Some(path), false)?;
-            command = command.args(["--", path]);
+            command = command.arg("--").arg(format!(":(literal){path}"));
         }
         let output = command.run()?.into_success()?;
         Ok(output.trim().to_owned())
@@ -1159,8 +1154,12 @@ impl Git {
         }
         let output = self
             .command(&repo.root)
-            .args(["--literal-pathspecs", "submodule", "deinit", "--"])
-            .args(targets.into_iter().map(|(path, _)| path))
+            .args(["submodule", "deinit", "--"])
+            .args(
+                targets
+                    .into_iter()
+                    .map(|(path, _)| format!(":(literal){path}")),
+            )
             .run()?
             .into_success()?;
         Ok(output.trim().to_owned())

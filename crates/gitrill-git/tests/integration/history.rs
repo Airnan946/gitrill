@@ -365,6 +365,9 @@ fn statistics_excludes_stash_commits() {
 #[test]
 fn p1_history_sparse_pages_and_bridges_follow_only_real_ancestors() {
     let repo = TestRepo::new();
+    // Keep the full long ref even when the runner's temp directory has a long prefix.
+    #[cfg(windows)]
+    repo.run(&["config", "--local", "core.longpaths", "true"]);
     repo.write("base", "base");
     repo.commit("match first");
     let root = repo.run(&["rev-parse", "HEAD"]);

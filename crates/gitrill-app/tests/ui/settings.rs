@@ -44,7 +44,7 @@ fn custom_actions_dialog_adds_and_runs_command() {
     harness.click(Role::TextInput, "Name");
     harness.type_text("CloudNotes-Linux-Distribution-Review-0");
     harness.click(Role::TextInput, "Command");
-    harness.type_text("echo hi > custom.txt");
+    harness.type_text("echo hi> custom.txt");
     harness.frame();
     harness.click(Role::Button, "Add");
     assert!(
@@ -74,7 +74,7 @@ fn custom_actions_dialog_adds_and_runs_command() {
     );
     assert_eq!(
         std::fs::read_to_string(repo.join("custom.txt")).unwrap(),
-        "hi\n"
+        if cfg!(windows) { "hi\r\n" } else { "hi\n" }
     );
 }
 

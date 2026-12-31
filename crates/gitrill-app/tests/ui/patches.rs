@@ -237,7 +237,7 @@ fn archive_picker_keeps_draft_and_requires_explicit_overwrite() {
     init_repo_with_history(&root, "Main", "Other");
     let out = d
         .path()
-        .join("long path with spaces ".repeat(7))
+        .join("long path with spaces ".repeat(7).trim_end())
         .join("file.zip");
     std::fs::create_dir_all(out.parent().unwrap()).unwrap();
     std::fs::write(&out, "keep").unwrap();

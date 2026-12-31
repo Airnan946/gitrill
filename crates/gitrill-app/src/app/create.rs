@@ -19,8 +19,10 @@ pub(super) struct CreateRepo {
 }
 
 fn clone_name(source: &str) -> &str {
+    let source = source.trim();
     let path = source
-        .trim()
+        .strip_prefix(r"\\?\")
+        .unwrap_or(source)
         .split(['?', '#'])
         .next()
         .unwrap_or_default()
@@ -455,6 +457,7 @@ mod tests {
             "ssh://git@host:22/team/demo",
             "/tmp/demo/.git",
             r"C:\src\demo.git",
+            r"\\?\C:\src\demo.git",
         ] {
             assert_eq!(clone_path(parent, source, ""), Some(parent.join("demo")));
         }

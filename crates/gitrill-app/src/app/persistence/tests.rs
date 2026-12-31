@@ -9,7 +9,7 @@ fn scan_keeps_all_selected_repositories_across_restart() {
     let root = tmp.path().canonicalize().unwrap();
     let paths = (0..21)
         .map(|n| {
-            let p = root.join(format!("repo{n:02}"));
+            let p = tmp.path().join(format!("repo{n:02}"));
             assert!(
                 Command::new("git")
                     .arg("init")
@@ -19,7 +19,7 @@ fn scan_keeps_all_selected_repositories_across_restart() {
                     .status
                     .success()
             );
-            p
+            p.canonicalize().unwrap()
         })
         .collect::<Vec<_>>();
     let dir = root.join("config");

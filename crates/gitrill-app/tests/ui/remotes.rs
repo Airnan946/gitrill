@@ -575,6 +575,11 @@ fn push_dialog_aligns_refs_and_keeps_force_warning_above_actions() {
             assert!(wait_until(&mut h, |h| h
                 .find(Role::Label, "origin/release")
                 .is_some()));
+            // settle() advances virtual time. Let the background Git reads
+            // that drive the inspector spinner finish in real time first.
+            assert!(wait_until(&mut h, |h| !h
+                .advance(Duration::from_millis(16))
+                .repaint));
             h.settle();
             let selector = h.only(Role::ComboBox).rect();
             let input = h.only(Role::TextInput).rect();

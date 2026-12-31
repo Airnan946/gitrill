@@ -154,11 +154,20 @@ fn classify_event(event: &Event, git_dir: &Path, common: &Path, root: &Path) -> 
     }
     let mut scope = RefreshScope::empty();
     for path in &event.paths {
-        scope |= if !path.starts_with(git_dir) && path.starts_with(common) {
-            classify_repo_path(path, common, Some(root))
+        let base = if !path.starts_with(git_dir) && path.starts_with(common) {
+            common
         } else {
-            classify_repo_path(path, git_dir, Some(root))
+            git_dir
         };
+        // ReadDirectoryChangesW reports changes to the info directory itself
+        // on Git reads. Its child events still carry the actual file changes.
+        if cfg!(windows)
+            && event.kind == EventKind::Modify(notify::event::ModifyKind::Any)
+            && path.strip_prefix(base) == Ok(Path::new("info"))
+        {
+            continue;
+        }
+        scope |= classify_repo_path(path, base, Some(root));
     }
     scope
 }
@@ -259,6 +268,25 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
+
+    #[test]
+    fn info_directory_noise_does_not_hide_children_or_removals() {
+        use notify::event::{ModifyKind, RemoveKind};
+        let root = Path::new("repo");
+        let dir = root.join(".git");
+        let info = dir.join("info");
+        let classify = |event: Event| classify_event(&event, &dir, &dir, root);
+        let event = Event::new(EventKind::Modify(ModifyKind::Any)).add_path(info.clone());
+        assert_eq!(classify(event.clone()).is_empty(), cfg!(windows));
+        assert_eq!(
+            classify(event.add_path(info.join("exclude"))),
+            RefreshScope::GIT_DIR
+        );
+        assert_eq!(
+            classify(Event::new(EventKind::Remove(RemoveKind::Any)).add_path(info)),
+            RefreshScope::GIT_DIR
+        );
+    }
 
     #[test]
     fn classifies_git_dir_and_worktree_paths() {

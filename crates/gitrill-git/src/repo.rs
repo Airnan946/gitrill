@@ -22,6 +22,18 @@ pub struct RepoInfo {
     pub bare: bool,
 }
 
+// Windows canonicalization returns verbatim paths that Git for Windows cannot
+// use as command arguments. Leave other path forms and non-UTF-8 paths intact.
+pub(crate) fn git_path(path: &Path) -> &Path {
+    if cfg!(windows)
+        && let Some(s) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\"))
+        && Path::new(s).is_absolute()
+    {
+        return Path::new(s);
+    }
+    path
+}
+
 /// Transfer options only. The application owns the source, staging path and checkout.
 #[derive(Default)]
 pub struct CloneOptions {
@@ -179,7 +191,7 @@ impl Git {
             if !branch.is_empty() {
                 command = command.args(["--branch", branch]);
             }
-            command = command.args(["--", url]);
+            command = command.arg("--").arg(git_path(Path::new(url)));
         } else {
             if !branch.is_empty() {
                 self.command(std::env::current_dir().map_err(|e| GitError::Io(e.to_string()))?)
@@ -191,7 +203,7 @@ impl Git {
         }
         let checkout = staging.as_ref().map(|dir| dir.path().join("checkout"));
         command
-            .arg(checkout.as_deref().unwrap_or(path))
+            .arg(git_path(checkout.as_deref().unwrap_or(path)))
             .run()?
             .into_success()?;
         if let Some(checkout) = checkout {

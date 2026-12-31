@@ -195,6 +195,32 @@ fn git_handle_is_shareable() {
 }
 
 #[test]
+fn init_and_clone_accept_canonical_parent_and_local_source() {
+    let repo = TestRepo::new();
+    repo.write("tracked", "preserved\n");
+    repo.commit("Initial");
+    let git = repo.git();
+    let parent = repo._dir.path().canonicalize().unwrap();
+    let empty = parent.join("new repo");
+    git.create_repository(&empty, None, "main", CancelToken::new())
+        .unwrap();
+    assert!(empty.join(".git").is_dir());
+    let clone = parent.join("local clone");
+    let source = repo.root.canonicalize().unwrap();
+    git.create_repository(
+        &clone,
+        Some(source.to_str().unwrap()),
+        "",
+        CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(clone.join("tracked")).unwrap(),
+        "preserved\n"
+    );
+}
+
+#[test]
 fn clone_progress_cancellation_and_retry_preserve_user_files() {
     let repo = TestRepo::new();
     repo.write("base", "hello");

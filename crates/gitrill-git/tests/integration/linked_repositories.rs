@@ -11,8 +11,8 @@ fn queries_worktrees_and_submodules() {
     let main_worktrees = git.worktrees(&info).unwrap();
     assert_eq!(main_worktrees.len(), 1);
     assert_eq!(
-        main_worktrees[0].path,
-        std::fs::canonicalize(&repo.root).unwrap().to_string_lossy()
+        std::fs::canonicalize(&main_worktrees[0].path).unwrap(),
+        std::fs::canonicalize(&repo.root).unwrap()
     );
     assert_eq!(main_worktrees[0].branch_name(), Some("main"));
 
@@ -26,8 +26,8 @@ fn queries_worktrees_and_submodules() {
         .find(|worktree| worktree.branch.as_deref() == Some("refs/heads/topic"))
         .unwrap();
     assert_eq!(
-        linked_entry.path,
-        std::fs::canonicalize(&linked).unwrap().to_string_lossy()
+        std::fs::canonicalize(&linked_entry.path).unwrap(),
+        std::fs::canonicalize(&linked).unwrap()
     );
     assert!(!linked_entry.is_bare);
 
@@ -231,6 +231,11 @@ fn submodule_actions_are_limited_to_one_exact_gitlink() {
             .unwrap();
     }
     parent.commit("Parent");
+    // Both checkouts exist. Expanding [1] in the Windows submodule wrapper
+    // would deinitialize the sibling instead of the reviewed gitlink.
+    git.submodule_deinit(&info, Some(selected)).unwrap();
+    assert!(!parent.root.join(selected).join("tracked").exists());
+    assert!(parent.root.join(sibling).join("tracked").exists());
     git.submodule_deinit(&info, None).unwrap();
     for invalid in ["", "libs", "libs/module?", "."] {
         assert!(git.submodule_init_path(&info, invalid).is_err());

@@ -32,7 +32,7 @@ GitRill 用 Rust 和 CPUI 构建原生桌面界面。仓库数据由本机 Git �
 
 [读取队列](../crates/gitrill-app/src/app/read_budget.rs)为 Git 只读任务分配 4 个工作线程，为文件预览建模分配 2 个。每组最多等待 64 个任务，预览队列额外限制输入总量为 64 MiB。队列饱和时返回繁忙状态。写入、子进程取消与管道读取独立于这两组队列。
 
-[文件监听](../crates/gitrill-state/src/watch.rs)覆盖工作树、Git 目录和公共目录。各仓库独立注册监听，共享[计时线程](../crates/gitrill-state/src/watch/debounce.rs)。事件按刷新范围合并，默认安静期为 120 毫秒。
+[文件监听](../crates/gitrill-state/src/watch.rs)覆盖工作树、Git 目录和公共目录。各仓库独立注册监听，共享[计时线程](../crates/gitrill-state/src/watch/debounce.rs)。事件按刷新范围合并，默认安静期为 120 毫秒。Windows 读取仓库时可能产生 Git 目录下 `info` 目录自身的修改通知。监听器忽略这类重复通知，仍处理目录增删、子文件变化和系统要求的重新扫描。
 
 普通工作区变化在核对检出状态后局部更新文件列表和预览，保留历史与提交图。如果局部刷新期间收到全量请求，调度器保留该请求。仓库写入结束后执行全量刷新。
 
