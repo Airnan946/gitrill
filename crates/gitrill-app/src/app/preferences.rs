@@ -1,6 +1,5 @@
 //! Searchable preferences, kept above the active workspace.
 use super::*;
-use inspector::Read;
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub(super) enum Section {
@@ -177,7 +176,6 @@ impl GitRillApp {
                                                 && self.home.settings_query.trim().is_empty();
                                             if category(ui, key, icon, selected) {
                                                 self.home.settings = section;
-                                                self.updates.history_page = None;
                                                 self.home.settings_query.clear();
                                             }
                                         }
@@ -209,26 +207,24 @@ impl GitRillApp {
                                     ui.spacer();
                                     close = tool_button(ui, "dialog-close", I::Close, false, false);
                                 });
-                            ui.key(
-                                (self.home.settings, &query, self.updates.history_page),
-                                |ui| {
-                                    ui.scroll()
-                                        .fill()
-                                        .scrollbar(cpui::Scrollbar::Auto)
-                                        .children(|ui| {
-                                            ui.column().w_fill().px(20).pb(12).children(|ui| {
-                                                if let Some(key) = self.persistence.warning() {
-                                                    ui.alert(t!(key)).warning();
-                                                }
-                                                self.settings_results(ui, &query);
-                                            });
+                            ui.key((self.home.settings, &query), |ui| {
+                                ui.scroll()
+                                    .fill()
+                                    .scrollbar(cpui::Scrollbar::Auto)
+                                    .children(|ui| {
+                                        ui.column().w_fill().px(20).pb(12).children(|ui| {
+                                            if let Some(key) = self.persistence.warning() {
+                                                ui.alert(t!(key)).warning();
+                                            }
+                                            self.settings_results(ui, &query);
                                         });
-                                },
-                            );
+                                    });
+                            });
                         });
                     });
                 });
         });
+        self.history_dialog(ui);
         if close {
             ui.close_dialog("preferences");
         }
@@ -239,10 +235,6 @@ impl GitRillApp {
         let mut remove = None;
         let mut save = false;
         let mut found = false;
-        if self.updates.history_page.is_some() {
-            self.update_history(ui);
-            return;
-        }
         for (section, title, _, group) in SECTIONS {
             if query.is_empty() && self.home.settings != section {
                 continue;
@@ -286,7 +278,17 @@ impl GitRillApp {
                         &["code-wrap", "code-nowrap"],
                     );
                     let fetch = matches(git_filter, "settings-fetch", &["settings-fetch-hint"]);
-                    let version = matches(git_filter, "settings-version", &[]);
+                    let version = matches(
+                        git_filter,
+                        "settings-version",
+                        &[
+                            "git-program",
+                            "language-system",
+                            "git-custom",
+                            "git-download",
+                            "git-choose",
+                        ],
+                    );
                     let avatars = matches(
                         filter,
                         "avatar-source",
@@ -405,19 +407,7 @@ impl GitRillApp {
                                 ui.separator();
                             }
                             if version {
-                                setting_row(ui, "settings-version", |ui| {
-                                    match &self.home.version {
-                                        Read::Ready(v) => {
-                                            ui.text(v).mono();
-                                        }
-                                        Read::Failed(e) => {
-                                            ui.text(e).muted().truncate();
-                                        }
-                                        _ => {
-                                            ui.spinner();
-                                        }
-                                    }
-                                });
+                                self.git_program_settings(ui);
                             }
                         });
                     }
@@ -579,23 +569,19 @@ impl GitRillApp {
                 }
                 About => {
                     let info = matches(filter, "about-description", &["about-license"]);
-                    let details = !filter.is_empty()
-                        && matches(
-                            filter,
-                            "update-details",
-                            &[
-                                "update-route",
-                                "update-proxy",
-                                "update-releases",
-                                "update-route-auto",
-                            ],
-                        );
+                    let details =
+                        !filter.is_empty() && matches(filter, "update-details", &["update-last"]);
                     let updates = details
+                        || "github".contains(filter)
+                        || "gh-proxy".contains(filter)
                         || matches(
                             filter,
                             "settings-updates",
                             &[
                                 "about-updates",
+                                "update-route",
+                                "update-route-auto",
+                                "update-privacy",
                                 "update-auto",
                                 "update-auto-hint",
                                 "update-check",
@@ -608,14 +594,14 @@ impl GitRillApp {
                         filter,
                         "about-links",
                         &[
-                            "update-history",
                             "about-project",
                             "about-notice",
                             "about-third",
                             "about-license-link",
                         ],
                     );
-                    found |= info || updates || links;
+                    let history = matches(filter, "update-history", &["update-installed"]);
+                    found |= info || updates || links || history;
                     if info {
                         self.about_header(ui);
                     }
@@ -623,6 +609,9 @@ impl GitRillApp {
                         card(ui, "about-updates", |ui| {
                             save |= self.update_settings(ui, details);
                         });
+                    }
+                    if history {
+                        card(ui, "update-history", |ui| self.update_history(ui));
                     }
                     if links {
                         card(ui, "about-links", |ui| self.about_links(ui));

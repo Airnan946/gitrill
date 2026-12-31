@@ -29,7 +29,7 @@ pub(super) struct Home {
     scan_root: PathBuf,
     open_error: Option<(PathBuf, GitError)>,
     pub opening: HashSet<PathBuf>,
-    pub(super) version: Read<String>,
+    pub(super) git: git_program::ProgramSettings,
     sample: Read<tempfile::TempDir>,
     scan: Read<gitrill_git::ScanOutcome>,
     checked: Vec<bool>,
@@ -68,7 +68,7 @@ impl Home {
             open_path: String::new(),
             scan_root: Default::default(),
             open_error: None,
-            version: Read::Idle,
+            git: Default::default(),
             sample: Read::Idle,
             scan: Read::Idle,
             checked: vec![],
@@ -82,14 +82,7 @@ impl Home {
 }
 impl GitRillApp {
     pub(super) fn poll_home(&mut self, ui: &mut Ui<'_>) {
-        if matches!(self.home.version, Read::Idle) {
-            self.home.version.load(&ui.waker(), || {
-                Git::discover()
-                    .map(|g| g.version().to_string())
-                    .map_err(|e| e.to_string())
-            });
-        }
-        self.home.version.poll();
+        self.poll_git_program(ui);
         if matches!(self.home.sample, Read::Pending(_)) {
             self.home.sample.poll();
             match &self.home.sample {
@@ -308,7 +301,10 @@ impl GitRillApp {
         match &self.home.sample {
             Read::Ready(temp) => self.start_open(ui.waker(), temp.path().join("CloudNotes")),
             Read::Pending(_) => {}
-            _ => self.home.sample.create_sample(&ui.waker()),
+            _ => self
+                .home
+                .sample
+                .create_sample(&ui.waker(), self.prefs.git_program.clone()),
         }
     }
     fn library(&mut self, ui: &mut Ui<'_>, library: &Library) {
@@ -785,8 +781,9 @@ impl GitRillApp {
         }
     }
     pub(super) fn show_settings(&mut self, ui: &mut Ui<'_>, tab: preferences::Section) {
+        self.home.git.open(&self.prefs.git_program);
+        self.updates.history_expanded = false;
         self.home.settings = tab;
-        self.updates.history_page = None;
         self.home.settings_query.clear();
         self.customize.reset_key_draft();
         self.open_repo_dialog(ui, "preferences");
@@ -839,21 +836,28 @@ impl GitRillApp {
             .gap(8)
             .items_center()
             .children(|ui| {
-                self.update_button(ui, true);
-                let ok = matches!(self.home.version, Read::Ready(_));
-                ui.text("●")
-                    .text_sm()
-                    .text_color(if ok { theme.success } else { theme.warning });
-                match &self.home.version {
-                    Read::Ready(v) => {
-                        ui.text(format!("Git {v}")).muted().text_sm();
+                ui.with_theme(
+                    cpui::Theme {
+                        foreground: theme.muted_foreground,
+                        ..theme
+                    },
+                    |ui| self.update_button(ui, true),
+                );
+                ui.row().h(14).children(|ui| ui.vertical_separator());
+                match &self.home.git.current {
+                    Read::Ready(git) => {
+                        ui.text(format!("Git {}", git.version())).muted().text_sm();
                     }
                     Read::Failed(e) => {
-                        ui.text(chrome::clipped(e, 22))
-                            .text_sm()
-                            .text_color(theme.danger)
-                            .truncate()
-                            .tooltip(e);
+                        if ui
+                            .button(t!("git-unavailable"))
+                            .small()
+                            .ghost()
+                            .tooltip(e)
+                            .clicked()
+                        {
+                            self.show_settings(ui, preferences::Section::Git);
+                        }
                     }
                     _ => {
                         ui.text("Git").text_sm().muted();
@@ -921,7 +925,7 @@ impl GitRillApp {
                     if tool_button(ui, "nav-commands", I::Terminal, false, false) {
                         self.open_palette(ui);
                     }
-                    if tool_button(ui, "repo-settings", I::Gear, false, false) {
+                    if tool_button(ui, "repo-settings", I::Settings, false, false) {
                         self.show_settings(ui, preferences::Section::General);
                     }
                 });

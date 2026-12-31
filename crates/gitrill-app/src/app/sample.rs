@@ -2,14 +2,14 @@
 use super::*;
 use std::fs;
 
-pub(super) fn build() -> Result<tempfile::TempDir, String> {
+pub(super) fn build(program: GitProgram) -> Result<tempfile::TempDir, String> {
     let base = std::env::temp_dir()
         .canonicalize()
         .map_err(|e| e.to_string())?;
     let temp = tempfile::tempdir_in(base).map_err(|e| e.to_string())?;
     let root = temp.path().join("CloudNotes");
     fs::create_dir_all(root.join("src")).map_err(|e| e.to_string())?;
-    let git = Git::discover().map_err(|e| e.to_string())?;
+    let git = program.resolve().map_err(|e| e.to_string())?;
     // Give each change its own time so that history order and graph lanes are reproducible.
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

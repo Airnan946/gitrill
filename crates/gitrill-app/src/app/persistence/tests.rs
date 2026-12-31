@@ -174,3 +174,63 @@ fn abrupt_exit_during_debounce_leaves_last_saved_preferences_intact() {
     assert_eq!(status.code(), Some(17));
     assert_eq!(Preferences::try_load_from(tmp.path()).unwrap(), saved);
 }
+
+#[test]
+fn git_program_validates_custom_paths_and_persists_source_across_restart() {
+    install_translations();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("prefs");
+    let app = GitRillApp::with_preferences_dir(None, None, Some(dir.clone()));
+    let mut h = Harness::new(app);
+    h.shortcut(Shortcut::command(','));
+    h.click(Role::Button, "Git and diffs");
+    assert!(h.find(Role::TextInput, "Git executable").is_none());
+    let source = h.all(Role::ComboBox)[0].center();
+    assert_eq!(h.all(Role::ComboBox)[0].node.value(), Some("Follow system"));
+    h.click_at(source);
+    h.click(Role::ListBoxOption, "Custom");
+    h.click(Role::TextInput, "Git executable");
+    h.type_text("relative-git");
+    h.click(Role::Button, "Apply");
+    for _ in 0..150 {
+        h.frame();
+        if h.find(Role::Button, "Download Git").is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(h.find(Role::Button, "Download Git").is_some());
+    assert_eq!(h.app.prefs.git_program, GitProgram::System);
+    let path = Git::discover().unwrap().program().to_owned();
+    let (id, _) = h
+        .click(Role::Button, "Choose Git executable")
+        .file_dialog
+        .unwrap();
+    h.ctx.input.file_dialog = Some((id, vec![path.clone()]));
+    for _ in 0..200 {
+        h.frame();
+        if matches!(h.app.prefs.git_program, GitProgram::File(_)) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(h.app.prefs.git_program, GitProgram::File(path.clone()));
+    assert_eq!(discover_git(h.app.git_defaults()).unwrap().program(), path);
+    drop(h);
+    let mut h = Harness::new(GitRillApp::with_preferences_dir(
+        None,
+        None,
+        Some(dir.clone()),
+    ));
+    assert_eq!(h.app.prefs.git_program, GitProgram::File(path));
+    h.shortcut(Shortcut::command(','));
+    h.click(Role::Button, "Git and diffs");
+    assert_eq!(h.all(Role::ComboBox)[0].node.value(), Some("Custom"));
+    h.click_at(h.all(Role::ComboBox)[0].center());
+    h.click(Role::ListBoxOption, "Follow system");
+    h.frame();
+    assert!(h.find(Role::TextInput, "Git executable").is_none());
+    assert_eq!(h.app.prefs.git_program, GitProgram::System);
+    drop(h);
+    assert_eq!(Preferences::load_from(&dir).git_program, GitProgram::System);
+}

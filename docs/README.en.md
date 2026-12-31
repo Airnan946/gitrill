@@ -70,7 +70,7 @@ Change shortcuts or restore the defaults in **Settings → Keyboard shortcuts**.
 
 Open **Settings → About GitRill** to see the installed version, architecture and release history. Release builds with a configured verification key check at startup and hourly by default. Click the version in the status bar to check manually, then click the upgrade arrow to download. After verification, save your drafts and click **Restart to update**.
 
-Automatic routing may use a third-party proxy if GitHub requests fail. Choose GitHub only under **Updates → Details**, or turn off automatic checks. If your Linux package manager blocks installation, use the verified package path in Details. See [manual installation and recovery (Chinese)](features.md#软件更新).
+Automatic routing may use a third-party proxy if GitHub requests fail. In **About GitRill**, choose Automatic, GitHub or gh-proxy, view notes by version, or turn off automatic checks. If your Linux package manager blocks installation, use the verified package path in Details. See [manual installation and recovery (Chinese)](features.md#软件更新).
 
 ## Performance
 
@@ -124,7 +124,7 @@ cargo run --locked -p gitrill-app -- .
 
 Omit `-- .` to launch without specifying a repository, or replace `.` with another path. If the executable is on your `PATH`, use `gitrill <path>` or `gitrill -- -topic` for a directory whose name starts with a dash.
 
-GitRill looks for Git on `PATH` by default. Set `GITRILL_GIT_PATH` to select a Git executable or `GITRILL_CONFIG_DIR` to isolate preferences and recent repositories. See the [architecture guide (Chinese)](architecture.md) for crate boundaries, background tasks and write safeguards.
+GitRill looks for Git on `PATH` by default. In **Settings → Git and diffs**, choose **Follow system** or **Custom**. Follow system also respects `GITRILL_GIT_PATH`. Set `GITRILL_CONFIG_DIR` to isolate preferences and recent repositories. See the [architecture guide (Chinese)](architecture.md) for crate boundaries, background tasks and write safeguards.
 
 <details>
 <summary>Run tests and benchmarks</summary>

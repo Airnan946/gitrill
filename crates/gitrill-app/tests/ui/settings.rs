@@ -601,34 +601,41 @@ fn updates_and_about_work_offline_in_all_locales() {
             let version = h.get(Role::Label, &version.to_string()).rect();
             assert!((name.x + name.w * 0.5 - version.x - version.w * 0.5).abs() < 2.);
             let toggle = h.get(Role::Switch, &tr("update-auto")).rect();
-            let history = h.get(Role::Button, &tr("update-history")).rect();
-            assert!(
-                name.y < version.y
-                    && version.y < toggle.y
-                    && toggle.y < history.y
-                    && history.y + history.h < height as f32
-            );
+            let view = format!("{} v{}", tr("about-view"), env!("CARGO_PKG_VERSION"));
+            let history = h.get(Role::Button, &view).rect();
+            assert!(name.y < version.y && version.y < toggle.y && toggle.y < history.y);
             assert!(has_label(&mut h, &tr("update-auto-hint")));
             assert!(h.find(Role::Button, &tr("about-project")).is_some());
             h.click(Role::Switch, &tr("update-auto"));
-            h.click(Role::Button, &tr("update-history"));
             assert!(has_label(&mut h, &tr("update-installed")));
-            h.click(Role::Button, &tr("update-back"));
+            assert!(has_label(&mut h, &tr("update-route")));
+            h.click_at(h.all(Role::ComboBox)[0].center());
+            assert_eq!(h.all(Role::ListBoxOption).len(), 3);
+            h.click(Role::ListBoxOption, "gh-proxy");
+            h.settle();
+            assert_eq!(h.all(Role::ComboBox)[0].node.value(), Some("gh-proxy"));
+            h.click(Role::TextInput, &tr("settings-search"));
+            h.type_text(&tr("update-history"));
+            h.settle();
+            h.click(Role::Button, &view);
+            h.settle();
+            let title = format!("{} · v{}", tr("update-history"), env!("CARGO_PKG_VERSION"));
+            assert!(h.find(Role::Dialog, &title).is_some());
+            h.key(cpui::Key::Escape);
+            h.settle();
+            assert!(h.find(Role::Dialog, &title).is_none());
+            h.click(Role::Button, &tr("settings-about"));
             assert!(has_label(&mut h, &tr("settings-updates")));
             assert_eq!(
                 h.get(Role::Switch, &tr("update-auto")).node.toggled(),
                 Some(cpui::accesskit::Toggled::False)
             );
-            h.click(Role::Button, &tr("update-details"));
-            assert!(has_label(&mut h, &tr("update-route")));
-            h.click(Role::Button, &tr("update-details"));
-            assert!(!has_label(&mut h, &tr("update-route")));
             h.click(Role::TextInput, &tr("settings-search"));
             h.type_text(&tr("update-route"));
             h.settle();
             assert!(has_label(&mut h, &tr("update-route")));
             h.click(Role::Button, &tr("settings-about"));
-            assert!(!has_label(&mut h, &tr("update-route")));
+            assert!(has_label(&mut h, &tr("update-route")));
         }
     }
 }

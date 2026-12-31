@@ -24,9 +24,9 @@ pub(super) enum Read<T> {
 
 impl Read<tempfile::TempDir> {
     // The sample builder creates and commits a disposable repository.
-    pub(super) fn create_sample(&mut self, waker: &Waker) {
+    pub(super) fn create_sample(&mut self, waker: &Waker, program: GitProgram) {
         let (_, reply) = self.begin(waker);
-        thread::spawn(move || reply(sample::build()));
+        thread::spawn(move || reply(sample::build(program)));
     }
 }
 

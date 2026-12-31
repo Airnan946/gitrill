@@ -78,7 +78,9 @@ pub(super) struct Updates {
     details: bool,
     notes: Vec<Notes>,
     english: Option<bool>,
-    pub(super) history_page: Option<usize>,
+    history_version: Option<String>,
+    pub(super) history_expanded: bool,
+    requested_history: Option<String>,
 }
 impl Drop for Updates {
     fn drop(&mut self) {
@@ -299,6 +301,7 @@ impl GitRillApp {
             }
             let notice = match result {
                 Ok(Done::Checked(o)) => {
+                    self.updates.requested_history = None;
                     if job.task == Task::Check {
                         self.updates.checked = Some(update::now())
                     }
@@ -313,6 +316,10 @@ impl GitRillApp {
                     if o.recovery && job.task == Task::Restore {
                         self.updates.details = true;
                         ui.toast(t!("update-recovery"));
+                    }
+                    if o.release.newer() && self.updates.notes.first() != Some(&o.release.notes) {
+                        self.updates.notes.insert(0, o.release.notes.clone());
+                        update::sort_notes(&mut self.updates.notes);
                     }
                     self.updates.offer = Some(*o);
                     self.updates.ready_after = ui.elapsed() + Duration::from_millis(800);
@@ -488,7 +495,8 @@ impl GitRillApp {
                         }
                     }
                 }
-                if !details_match
+                if self.updates.offer.is_some()
+                    && !details_match
                     && ui
                         .button(t!("update-details"))
                         .small()
@@ -504,12 +512,7 @@ impl GitRillApp {
                 }
                 self.update_button(ui, false);
             });
-        if let Some(o) = &self.updates.offer
-            && o.release.newer()
-        {
-            notes(ui, &o.release.notes, self.language.tag() == "en-US");
-        }
-        if self.updates.details || details_match {
+        if self.updates.offer.is_some() && (self.updates.details || details_match) {
             ui.separator();
             if let Some(o) = &self.updates.offer {
                 if o.recovery {
@@ -537,83 +540,170 @@ impl GitRillApp {
                 .text_sm()
                 .muted();
             }
-            preferences::setting_row(ui, "update-route", |ui| {
+        }
+        ui.separator();
+        ui.row()
+            .w_fill()
+            .py(7)
+            .gap(8)
+            .items_center()
+            .children(|ui| {
+                ui.column().w_fill().gap(3).children(|ui| {
+                    ui.text(t!("update-route"));
+                    if self.prefs.update_route != UpdateRoute::Github {
+                        ui.text(t!("update-privacy")).w_fill().muted().text_sm();
+                    }
+                });
                 use UpdateRoute::*;
-                save |= ui
-                    .select(
-                        &mut self.prefs.update_route,
-                        &[
-                            (Auto, t!("update-route-auto").to_string().as_str()),
-                            (Github, "GitHub"),
-                            (Custom, t!("update-proxy").to_string().as_str()),
-                        ],
-                    )
-                    .changed();
+                let auto = t!("update-route-auto").to_string();
+                let legacy = t!("update-proxy").to_string();
+                let options = [
+                    (Auto, auto.as_str()),
+                    (Github, "GitHub"),
+                    (GhProxy, "gh-proxy"),
+                    (Custom, legacy.as_str()),
+                ];
+                let count = if self.prefs.update_route == UpdateRoute::Custom {
+                    4
+                } else {
+                    3
+                };
+                save |= gitrill_ui::theme::field(ui, |ui| {
+                    ui.select(&mut self.prefs.update_route, &options[..count])
+                        .changed()
+                });
             });
-            if self.prefs.update_route == UpdateRoute::Custom {
-                save |= ui
-                    .text_input(&mut self.prefs.update_proxy)
-                    .aria_label(t!("update-proxy"))
+        if self.prefs.update_route == UpdateRoute::Custom {
+            save |= ui
+                .text_input(&mut self.prefs.update_proxy)
+                .aria_label(t!("update-proxy"))
+                .w_fill()
+                .changed();
+            if !update::valid_proxy(&self.prefs.update_proxy) {
+                ui.text(t!("update-proxy-invalid"))
+                    .text_sm()
                     .w_fill()
-                    .changed();
-                if !update::valid_proxy(&self.prefs.update_proxy) {
-                    ui.text(t!("update-proxy-invalid"))
-                        .text_sm()
-                        .w_fill()
-                        .muted();
-                }
+                    .muted();
             }
-            ui.text(t!("update-privacy")).w_fill().muted().text_sm();
-            external(ui, "update-releases", format!("{}/releases", update::URL));
         }
         save
     }
+
     pub(super) fn update_history(&mut self, ui: &mut Ui<'_>) {
         let u = &mut self.updates;
-        let page = u.history_page.unwrap_or_default();
-        let mut english = u.english.unwrap_or(self.language.tag() == "en-US");
-        ui.row()
-            .w_fill()
-            .h(44)
-            .items_center()
-            .gap(8)
-            .children(|ui| {
-                if ui.button(t!("update-back")).ghost().clicked() {
-                    u.history_page = None;
-                }
-                ui.spacer();
-                ui.segmented(&mut english).children(|s| {
-                    s.item(false, "中文");
-                    s.item(true, "English");
-                });
-            });
-        u.english = Some(english);
-        if let Some(key) = u.notice {
-            ui.text(t!(key)).text_sm().muted();
+        if let Some(offer) = &u.offer
+            && offer.release.newer()
+            && u.job.is_none()
+            && u.requested_history.as_ref() != Some(&offer.release.version)
+        {
+            u.requested_history = Some(offer.release.version.clone());
+            self.run_update(ui, Task::History, true);
         }
-        for item in u.notes.iter().skip(page).take(1) {
-            ui.row().w_fill().items_center().gap(8).children(|ui| {
-                ui.text(format!("v{}", item.version)).font_semibold();
-                if item.version == update::VERSION {
-                    ui.text(t!("update-installed")).muted();
-                }
+        let u = &mut self.updates;
+        let limit = if u.history_expanded { 10 } else { 3 };
+        for (index, item) in u.notes.iter().take(limit).enumerate() {
+            if index > 0 {
+                ui.separator();
+            }
+            ui.key(&item.version, |ui| {
+                ui.row()
+                    .w_fill()
+                    .h(38)
+                    .items_center()
+                    .gap(8)
+                    .children(|ui| {
+                        ui.text(format!("v{}", item.version)).font_semibold();
+                        if item.version == update::VERSION {
+                            ui.text(t!("update-installed")).text_sm().muted();
+                        }
+                        ui.spacer();
+                        if ui
+                            .button(t!("about-view"))
+                            .small()
+                            .ghost()
+                            .icon_end(I::ChevronRight)
+                            .aria_label(format!("{} v{}", t!("about-view"), item.version))
+                            .clicked()
+                        {
+                            u.history_version = Some(item.version.clone());
+                            ui.open_dialog("release-notes");
+                        }
+                    });
             });
-            notes(ui, item, english);
-            external(
-                ui,
-                "update-releases",
-                format!("{}/releases/tag/v{}", update::URL, item.version),
-            );
         }
-        ui.row().gap(8).children(|ui| {
-            if page > 0 && ui.button(t!("update-newer")).clicked() {
-                u.history_page = Some(page - 1)
+        if u.notes.len() > 3 {
+            let (label, icon) = if u.history_expanded {
+                ("history-less", I::ChevronUp)
+            } else {
+                ("history-more", I::ChevronDown)
+            };
+            ui.separator();
+            if ui
+                .button(t!(label))
+                .ghost()
+                .small()
+                .icon_end(icon)
+                .w_fill()
+                .clicked()
+            {
+                u.history_expanded ^= true;
             }
-            if page + 1 < u.notes.len() && ui.button(t!("update-older")).clicked() {
-                u.history_page = Some(page + 1)
-            }
-        });
+        }
     }
+
+    pub(super) fn history_dialog(&mut self, ui: &mut Ui<'_>) {
+        let u = &mut self.updates;
+        let Some(version) = &u.history_version else {
+            return;
+        };
+        let Some(item) = u.notes.iter().find(|n| &n.version == version) else {
+            u.history_version = None;
+            ui.close_dialog("release-notes");
+            return;
+        };
+        let mut english = u.english.unwrap_or(self.language.tag() == "en-US");
+        let (w, h) = ui.window_size();
+        let mut close = false;
+        let title = format!("{} · v{}", t!("update-history"), item.version);
+        chrome::dialog(ui, "release-notes", &title, |ui| {
+            ui.overlay(cpui::Place::Center)
+                .w(600_f32.min(w * 0.8))
+                .h(540_f32.min(h * 0.74))
+                .rounded_lg()
+                .bg_surface()
+                .shadow_lg()
+                .p(18)
+                .gap(12)
+                .children(|ui| {
+                    ui.row().w_fill().items_center().gap(10).children(|ui| {
+                        ui.text(&title).font_semibold().truncate().w_fill();
+                        ui.segmented(&mut english).small().children(|s| {
+                            s.item(false, "中文");
+                            s.item(true, "English");
+                        });
+                        close = tool_button(ui, "dialog-close", I::Close, false, false);
+                    });
+                    ui.separator();
+                    ui.key((&item.version, english), |ui| {
+                        ui.scroll().fill().children(|ui| {
+                            ui.column()
+                                .w_fill()
+                                .pr(10)
+                                .gap(8)
+                                .children(|ui| notes(ui, item, english));
+                        });
+                    });
+                });
+        });
+        if close {
+            ui.close_dialog("release-notes");
+        }
+        if !ui.is_dialog_open("release-notes") {
+            u.history_version = None;
+        }
+        u.english = Some(english);
+    }
+
     pub(super) fn about_header(&self, ui: &mut Ui<'_>) {
         let bg = preferences::panel_color(ui.theme());
         ui.column().w_fill().pb(20).children(|ui| {
@@ -649,22 +739,6 @@ impl GitRillApp {
             foreground: theme.muted_foreground,
             ..theme
         };
-        ui.row().w_fill().h(40).items_center().children(|ui| {
-            ui.text(t!("update-history")).w_fill();
-            if ui.with_theme(muted, |ui| {
-                ui.button(t!("about-view"))
-                    .aria_label(t!("update-history"))
-                    .ghost()
-                    .icon_end(I::ChevronRight)
-                    .clicked()
-            }) {
-                self.updates.history_page = Some(0);
-                if self.updates.offer.is_some() {
-                    self.run_update(ui, Task::History, true);
-                }
-            }
-        });
-        ui.separator();
         let branch = document_ref(option_env!("GITHUB_REF"));
         let project = update::URL
             .strip_prefix("https://github.com/")
@@ -717,7 +791,7 @@ fn about_link(ui: &mut Ui<'_>, key: &str, value: &str, url: &str, muted: cpui::T
         });
     });
 }
-fn launch_link(ui: &mut Ui<'_>, url: &str) {
+pub(super) fn launch_link(ui: &mut Ui<'_>, url: &str) {
     if links::launch(url.to_string()).is_err() {
         copy_link(ui, url);
     }
@@ -725,28 +799,6 @@ fn launch_link(ui: &mut Ui<'_>, url: &str) {
 fn copy_link(ui: &mut Ui<'_>, url: &str) {
     ui.copy_text(url);
     ui.toast(t!("toast-link-copied"));
-}
-fn external(ui: &mut Ui<'_>, key: &str, url: String) {
-    ui.row()
-        .w_fill()
-        .h(36)
-        .items_center()
-        .gap(6)
-        .children(|ui| {
-            if ui
-                .button(t!(key))
-                .ghost()
-                .icon_end(I::ArrowUpRight)
-                .tooltip(&url)
-                .clicked()
-            {
-                launch_link(ui, &url);
-            }
-            ui.spacer();
-            if tool_button(ui, "update-copy", I::Copy, false, false) {
-                copy_link(ui, &url);
-            }
-        });
 }
 fn notes(ui: &mut Ui<'_>, n: &Notes, english: bool) {
     let mut last = "";
@@ -775,6 +827,42 @@ fn notes(ui: &mut Ui<'_>, n: &Notes, english: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn history_expands_from_three_to_ten_newest_distinct_versions() {
+        use cpui_test::{Harness, Role};
+        crate::app::tests::install_translations();
+        let mut h = Harness::new(GitRillApp::with_preferences_dir(None, None, None));
+        h.frame();
+        let mut items = (1..=12)
+            .chain([11])
+            .map(|n| Notes {
+                version: format!("0.0.{n}"),
+                entries: Vec::new(),
+            })
+            .collect();
+        update::sort_notes(&mut items);
+        h.app.updates.notes = items;
+        h.resize(1280, 1000);
+        h.shortcut(Shortcut::command(','));
+        h.click(Role::Button, "About GitRill");
+        h.click(Role::TextInput, &t!("settings-search").to_string());
+        h.type_text("Release history");
+        h.settle();
+        let versions = |h: &Harness<GitRillApp>| {
+            h.all(Role::Label)
+                .into_iter()
+                .filter_map(|l| l.name()?.strip_prefix("v0.0.")?.parse::<usize>().ok())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(versions(&h), [12, 11, 10]);
+        h.click(Role::Button, "Show more versions");
+        h.settle();
+        assert_eq!(versions(&h), (3..=12).rev().collect::<Vec<_>>());
+        h.click(Role::Button, "Show fewer versions");
+        h.settle();
+        assert_eq!(versions(&h), [12, 11, 10]);
+    }
+
     #[test]
     fn about_links_pin_only_the_matching_release_tag() {
         let tag = format!("v{}", update::VERSION);

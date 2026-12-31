@@ -10,7 +10,31 @@ pub enum UpdateRoute {
     #[default]
     Auto,
     Github,
+    #[serde(rename = "gh-proxy")]
+    GhProxy,
+    // Preserve existing user-defined routes until the user selects a preset.
     Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitProgram {
+    /// Respect GITRILL_GIT_PATH for existing installations and launchers.
+    #[default]
+    #[serde(alias = "default")]
+    System,
+    File(PathBuf),
+}
+
+impl GitProgram {
+    pub fn resolve(&self) -> Result<gitrill_git::Git, gitrill_git::GitError> {
+        use gitrill_git::{Git, GitError};
+        match self {
+            Self::System => Git::discover(),
+            Self::File(path) if path.is_absolute() && path.is_file() => Git::from_program(path),
+            Self::File(_) => Err(GitError::NotFound),
+        }
+    }
 }
 
 pub const APP_DIR_NAME: &str = "gitrill";
@@ -43,6 +67,7 @@ pub struct WorkspaceGroup {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub git_program: GitProgram,
     pub appearance: AppearancePreference,
     /// BCP 47 language tag; `None` follows the system language.
     pub language: Option<String>,
@@ -81,6 +106,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Preferences {
+            git_program: GitProgram::System,
             appearance: AppearancePreference::System,
             language: None,
             ssh_key: None,

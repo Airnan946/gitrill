@@ -99,8 +99,13 @@ pub fn bundled() -> Vec<Notes> {
     let mut items: Vec<Notes> =
         serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/history.json")))
             .expect("built-in notes");
-    items.sort_by_key(|n| std::cmp::Reverse(version(&n.version).ok()));
+    sort_notes(&mut items);
     items
+}
+
+pub(crate) fn sort_notes(items: &mut Vec<Notes>) {
+    items.sort_by_key(|n| std::cmp::Reverse(version(&n.version).ok()));
+    items.dedup_by(|a, b| a.version == b.version);
 }
 #[derive(Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]

@@ -82,6 +82,7 @@ pub(crate) fn valid_proxy(value: &str) -> bool {
 impl Client {
     fn routes(&self) -> Result<Vec<&str>> {
         match self.mode {
+            UpdateRoute::GhProxy => Ok(vec!["https://gh-proxy.com"]),
             UpdateRoute::Github => Ok(vec![""]),
             // Only enable additional defaults after they pass the release path probes.
             UpdateRoute::Auto => Ok(vec!["", "https://gh-proxy.com"]),
@@ -163,6 +164,18 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn presets_use_only_the_selected_routes() {
+        let routes = |mode| Client {
+            mode,
+            proxy: String::new(),
+        };
+        let proxy = "https://gh-proxy.com";
+        assert_eq!(routes(UpdateRoute::Auto).routes().unwrap(), ["", proxy]);
+        assert_eq!(routes(UpdateRoute::Github).routes().unwrap(), [""]);
+        assert_eq!(routes(UpdateRoute::GhProxy).routes().unwrap(), [proxy]);
+    }
+
     #[test]
     fn routes_are_public_https_only() {
         for s in [

@@ -12,6 +12,7 @@ mod dialogs;
 mod discard;
 pub(crate) mod file_rows;
 mod forms;
+mod git_program;
 mod guard;
 mod highlight;
 mod home;
@@ -63,6 +64,7 @@ use gitrill_model::{
     Change, ChangeState, Commit, CommitRef, CommitSearchMethod, FileDiff, FileDiffContent,
     RepoOperation, SubmoduleStatus, change_blocks,
 };
+use gitrill_state::preferences::GitProgram;
 use gitrill_state::{
     AppearancePreference, CustomAction, DEFAULT_DEBOUNCE, DEFAULT_LOG_LIMIT, Preferences,
     RepositoryWatcher,
@@ -124,6 +126,7 @@ struct PaletteEntry {
 
 #[derive(Clone, Default)]
 struct GitDefaults {
+    program: GitProgram,
     trusted: BTreeSet<PathBuf>,
     ssh_key: Option<PathBuf>,
     credential_helper: Option<String>,
@@ -872,6 +875,7 @@ impl GitRillApp {
 
     fn git_defaults(&self) -> GitDefaults {
         GitDefaults {
+            program: self.prefs.git_program.clone(),
             trusted: self.home.trusted.clone(),
             ssh_key: self.prefs.ssh_key.as_deref().map(PathBuf::from),
             credential_helper: self.prefs.credential_helper.clone(),
@@ -1369,7 +1373,10 @@ fn render_link_template(template: &str, branch: &str, sha: &str) -> String {
 }
 
 fn discover_git(defaults: GitDefaults) -> Result<Git, GitError> {
-    let mut git = Git::discover()?.with_trusted_directories(defaults.trusted);
+    let mut git = defaults
+        .program
+        .resolve()?
+        .with_trusted_directories(defaults.trusted);
     if let Some(key) = defaults.ssh_key {
         git = git.with_ssh_key(Some(key));
     }

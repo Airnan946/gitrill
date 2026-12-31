@@ -70,7 +70,7 @@
 
 在「偏好设置 → 关于 GitRill」查看版本、架构和更新历史。带发布公钥的正式构建默认在启动后及每小时检查一次。点击状态栏版本号可手动检查，出现升级箭头后点击下载。校验通过后，保存草稿并点击「重启以更新」。
 
-自动线路在 GitHub 请求失败时可能使用第三方代理。可在「更新 → 详情」选择仅 GitHub，也可关闭自动检查。安装受限或升级中断时，请查看[手动安装与恢复说明](docs/features.md#软件更新)。
+自动线路在 GitHub 请求失败时可能使用第三方代理。可在「关于 GitRill」直接选择自动、GitHub 或 gh-proxy，按版本查看更新历史，也可关闭自动检查。安装受限或升级中断时，请查看[手动安装与恢复说明](docs/features.md#软件更新)。
 
 ## 性能对比
 
@@ -124,7 +124,7 @@ cargo run --locked -p gitrill-app -- .
 
 省略 `-- .` 可直接启动应用。将 `.` 换成其他仓库路径可打开指定仓库。若可执行文件已在 `PATH` 中，可使用 `gitrill <路径>`。目录名以短横线开头时，使用 `gitrill -- -topic`。
 
-默认从 `PATH` 查找 Git。用 `GITRILL_GIT_PATH` 指定 Git 可执行文件，用 `GITRILL_CONFIG_DIR` 隔离应用偏好和最近仓库记录。模块分工、后台任务和写入保护见[架构说明](docs/architecture.md)。
+默认从 `PATH` 查找 Git，也可在「设置 → Git 与差异」选择「跟随系统」或「自定义」并指定可执行文件。跟随系统时可用 `GITRILL_GIT_PATH` 指定 Git。用 `GITRILL_CONFIG_DIR` 隔离应用偏好和最近仓库记录。模块分工、后台任务和写入保护见[架构说明](docs/architecture.md)。
 
 <details>
 <summary>运行测试与复测性能</summary>
