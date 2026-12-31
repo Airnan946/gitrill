@@ -333,6 +333,7 @@ fn settings_runs_and_removes_action_and_auto_fetches_on_timer() {
     h.click(Role::Button, "Add");
     h.key(cpui::Key::Escape);
     h.click(Role::Button, "Settings");
+    h.click(Role::Button, "Git and diffs");
     assert!(has_label(&mut h, "Git version"));
     h.click(Role::Switch, "Check remotes every 5 minutes");
     h.frame();
@@ -367,7 +368,7 @@ fn preferences_are_modal_and_restore_the_selected_tab_after_a_child_dialog() {
     assert!(rect.x > 0. && rect.y > 0. && rect.w < 900. && rect.h < 600.);
     h.shortcut(Shortcut::command('p'));
     assert!(h.find(Role::Dialog, "Command palette").is_none());
-    h.click(Role::Button, "SSH and signing");
+    h.click(Role::Button, "Authentication and signing");
     h.click(Role::TextInput, "Signing Key");
     h.type_text("test-key");
     h.click(Role::Button, "Custom actions");
@@ -383,8 +384,9 @@ fn preferences_are_modal_and_restore_the_selected_tab_after_a_child_dialog() {
     h.settle();
     assert!(h.find(Role::Dialog, "Settings").is_none());
     h.click(Role::Button, "Settings");
+    h.click(Role::Button, "Git and diffs");
     assert!(has_label(&mut h, "Git version"));
-    h.click(Role::Button, "SSH and signing");
+    h.click(Role::Button, "Authentication and signing");
     assert_eq!(
         h.get(Role::TextInput, "Signing Key").node.value(),
         Some("test-key")
@@ -415,7 +417,7 @@ fn preferences_search_filters_across_sections_and_keeps_edits() {
     h.type_text("test-value");
     search(&mut h, "test-value");
     assert!(has_label(&mut h, "No matching settings"));
-    h.click(Role::Button, "SSH and signing");
+    h.click(Role::Button, "Authentication and signing");
     assert_eq!(
         h.get(Role::TextInput, "Credential Helper").node.value(),
         Some("test-value")
@@ -550,4 +552,39 @@ fn language_defaults_to_system_and_can_be_restored() {
     h.click(Role::ListBoxOption, "跟随系统");
     h.settle();
     assert_eq!(cpui::i18n::language(), system);
+}
+
+#[test]
+fn updates_and_about_work_offline_in_all_locales() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    for lang in ["en-US", "zh-CN", "zh-TW"] {
+        cpui::i18n::set_language(lang);
+        for (w, height, scale, theme) in [
+            (900, 600, 1., gitrill_ui::light()),
+            (1280, 800, 2., gitrill_ui::dark()),
+        ] {
+            let mut h = Harness::with(
+                cpui_test::Setup::new()
+                    .size(w, height)
+                    .scale(scale)
+                    .theme(theme),
+                GitRillApp::for_test(),
+            );
+            let tr = |key: &str| cpui::t!(key).to_string();
+            h.settle();
+            let key = h.get(Role::Button, &tr("settings-keys")).rect();
+            assert_eq!((key.w, key.h), (24., 24.));
+            let check = h.get(Role::Button, &tr("update-check")).rect();
+            assert!(check.x < key.x && check.y >= height as f32 - 29.);
+            h.click(Role::Button, &tr("repo-settings"));
+            h.click(Role::Button, &tr("settings-updates"));
+            h.click(Role::Button, &tr("update-history"));
+            assert!(has_label(&mut h, &tr("update-installed")));
+            h.click(Role::Button, &tr("update-back"));
+            h.click(Role::Button, &tr("settings-about"));
+            assert!(has_label(&mut h, "Copyright © 2026 GitRill contributors"));
+            assert!(h.find(Role::Button, &tr("update-history")).is_none());
+        }
+    }
 }

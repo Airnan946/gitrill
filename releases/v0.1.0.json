@@ -1,0 +1,10 @@
+{
+  "version": "0.1.0",
+  "entries": [
+    {"category":"highlights","platform":"all","zh":"沿提交图追踪分支，比较提交，按行暂存和取消暂存。","en":"Trace branches through the graph, compare commits and stage or unstage individual lines."},
+    {"category":"added","platform":"all","zh":"在偏好设置中查看软件更新和双语版本历史。","en":"Check for updates and read bilingual release notes in Settings."},
+    {"category":"installation","platform":"all","zh":"请先安装 Git 2.25.1 或更高版本。","en":"Install Git 2.25.1 or later before starting GitRill."},
+    {"category":"installation","platform":"macos","zh":"此构建使用临时签名，未通过 Apple 公证。","en":"This build is ad hoc signed and has not been notarized by Apple."},
+    {"category":"installation","platform":"windows","zh":"安装程序和便携版未使用 Authenticode 签名。","en":"The installer and portable build are not Authenticode signed."}
+  ]
+}

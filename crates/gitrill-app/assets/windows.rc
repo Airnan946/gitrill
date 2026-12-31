@@ -9,6 +9,7 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
+            VALUE "LegalCopyright", L"GITRILL_COPYRIGHT\0"
             VALUE "FileVersion", "GITRILL_VERSION_STR\0"
             VALUE "ProductVersion", "GITRILL_VERSION_STR\0"
             VALUE "FileDescription", "GitRill\0"

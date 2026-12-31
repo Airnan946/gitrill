@@ -1,14 +1,34 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
+    let copyright = include_str!("../../NOTICE")
+        .lines()
+        .nth(1)
+        .unwrap()
+        .replace("Copyright ", "Copyright © ");
+    println!("cargo:rustc-env=GITRILL_COPYRIGHT={copyright}");
     println!("cargo:rerun-if-changed=assets/windows.rc");
     println!("cargo:rerun-if-changed=assets/gitrill.ico");
+    println!("cargo:rerun-if-changed=../../releases");
+    println!("cargo:rerun-if-env-changed=GITRILL_UPDATE_KEY");
+    let mut releases = std::fs::read_dir("../../releases")
+        .unwrap()
+        .map(|p| p.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|s| s == "json"))
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect::<Vec<_>>();
+    releases.sort();
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    std::fs::write(
+        out.join("history.json"),
+        format!("[{}]", releases.join(",")),
+    )
+    .unwrap();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
 
     let target = env::var("TARGET").unwrap();
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let version = format!(
         "{},{},{},0",
         env!("CARGO_PKG_VERSION_MAJOR"),
@@ -17,6 +37,7 @@ fn main() {
     );
     let script = out.join("windows.rc");
     let rc = include_str!("assets/windows.rc")
+        .replace("GITRILL_COPYRIGHT", &copyright.replace('©', r"\x00a9"))
         .replace("GITRILL_VERSION_NUM", &version)
         .replace("GITRILL_VERSION_STR", env!("CARGO_PKG_VERSION"));
     std::fs::write(&script, rc).expect("write Windows resource script");

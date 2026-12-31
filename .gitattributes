@@ -3,3 +3,4 @@
 /NOTICE text eol=lf
 /THIRD-PARTY-LICENSES.md text eol=lf
 /LICENSE-THIRD-PARTY.txt text eol=lf
+/releases/*.json text eol=lf

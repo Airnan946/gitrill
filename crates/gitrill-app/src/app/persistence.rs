@@ -77,6 +77,9 @@ impl GitRillApp {
 
     fn persistent_preferences(&self) -> Preferences {
         let mut prefs = self.prefs.clone();
+        if !crate::update::valid_proxy(&prefs.update_proxy) {
+            prefs.update_proxy.clear();
+        }
         prefs.pinned_branches.retain(|p, _| !self.home.is_sample(p));
         prefs
     }
@@ -122,7 +125,7 @@ impl GitRillApp {
         }
     }
 
-    pub(super) fn flush_preferences(&mut self) {
+    pub(super) fn flush_preferences(&mut self) -> bool {
         self.persistence.finish();
         let pending = self.persistence.due.take().is_some();
         let failed = std::mem::take(&mut self.persistence.failed);
@@ -131,7 +134,10 @@ impl GitRillApp {
             && self.persistent_preferences().save_to(dir).is_err()
         {
             eprintln!("{}", t!(WRITE_FAILED));
+            self.persistence.failed = true;
+            return false;
         }
+        !matches!(self.persistence.store, Store::Protected)
     }
 }
 

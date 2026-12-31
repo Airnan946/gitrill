@@ -200,8 +200,8 @@ impl GitRillApp {
                     self.start_refresh(waker, index);
                 }
             }
-            Action::Shortcuts => self.show_settings(ui, 3),
-            Action::Settings => self.show_settings(ui, 0),
+            Action::Shortcuts => self.show_settings(ui, preferences::Section::Keys),
+            Action::Settings => self.show_settings(ui, preferences::Section::General),
             Action::Welcome => {
                 self.navigation.destination = None;
                 self.page = Page::Welcome;
@@ -490,7 +490,7 @@ impl GitRillApp {
             return;
         }
         if ui.shortcut_pressed(customize::key(&self.prefs, 3)) {
-            self.show_settings(ui, 0);
+            self.show_settings(ui, preferences::Section::General);
             return;
         }
         if ui.shortcut_pressed(customize::key(&self.prefs, 0)) {

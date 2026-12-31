@@ -14,7 +14,7 @@ pub(super) struct CreateRepo {
     path: String,
     branch: String,
     monitor: gitrill_git::CloneMonitor,
-    running: Option<CancelToken>,
+    pub(super) running: Option<CancelToken>,
     error: Option<String>,
 }
 

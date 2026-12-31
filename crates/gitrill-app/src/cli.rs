@@ -35,6 +35,8 @@ pub enum Cli {
     Editor { kind: EditorKind, path: PathBuf },
     Help,
     Version,
+    Copyright,
+    UpdateHelper,
 }
 
 pub fn parse_args<I, S>(args: I, launch_as_askpass: bool) -> Result<Cli, String>
@@ -72,6 +74,8 @@ where
     let text = first.to_string_lossy();
     match text.as_ref() {
         "--help" | "-h" => Ok(Cli::Help),
+        "--update-helper" if args.len() == 0 => Ok(Cli::UpdateHelper),
+        "--copyright" => Ok(Cli::Copyright),
         "--version" | "-V" => Ok(Cli::Version),
         "--askpass" => {
             let prompt = args
@@ -144,6 +148,7 @@ mod tests {
             })
         );
         assert_eq!(parse_args(["--help"], false), Ok(Cli::Help));
+        assert_eq!(parse_args(["--copyright"], false), Ok(Cli::Copyright));
         assert_eq!(parse_args(["--version"], false), Ok(Cli::Version));
         assert!(parse_args(["--unknown"], false).is_err());
         assert!(parse_args(["/a", "/b"], false).is_err());

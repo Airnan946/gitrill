@@ -23,6 +23,7 @@ MIT_UPSTREAM = {
 
 # Notices for data or code with separate terms inside the published crate.
 EXTRA = {
+    "ring": ["LICENSE", "LICENSE-BoringSSL", "LICENSE-other-bits"],
     "cpui-test": ["fonts/GeistMono-LICENSE.txt", "fonts/Inter-LICENSE.txt"],
     "regex-syntax": ["src/unicode_tables/LICENSE-UNICODE"],
     "tracing-core": ["src/spin/LICENSE"],
@@ -65,7 +66,27 @@ def metadata():
     ))
 
 
-def generate(data):
+def distribution():
+    """Follow normal Cargo edges from the executable across supported targets."""
+    data = metadata()
+    nodes = {n["id"]: n for n in data["resolve"]["nodes"]}
+    pending = [next(p["id"] for p in data["packages"] if p["name"] == "gitrill-app")]
+    linked = set()
+    while pending:
+        node = pending.pop()
+        if node in linked:
+            continue
+        linked.add(node)
+        pending.extend(dep["pkg"] for dep in nodes[node]["deps"]
+                       if any(k["kind"] is None for k in dep["dep_kinds"]))
+    data["packages"] = [p for p in data["packages"] if p["id"] in linked]
+    extra = (ROOT / "THIRD-PARTY-LICENSES.md").read_text(encoding="utf-8")
+    parts = [(ROOT / name).read_text(encoding="utf-8") for name in ("NOTICE", "LICENSE-APACHE")]
+    parts.extend([extra[extra.index("## Embedded data"):], generate(data, True).decode()])
+    return "\n".join(parts).encode("utf-8")
+
+
+def generate(data, distribution=False):
     packages = sorted(
         (p for p in data["packages"] if p["id"] not in data["workspace_members"]),
         key=lambda p: (p["name"], p["version"]),
@@ -82,6 +103,8 @@ def generate(data):
         "",
         "Package  Version  Declared license",
     ]
+    if distribution:
+        lines[3] = "Normal dependencies across targets, excluding test-only and build-only tools."
     groups = defaultdict(list)
     for package in packages:
         label = f"{package['name']} {package['version']}"
@@ -127,7 +150,10 @@ def check():
             raise ValueError(f"Expected Apache-2.0 for {package['name']}")
     if not OUTPUT.exists() or OUTPUT.read_bytes().replace(b"\r\n", b"\n") != generate(data):
         raise ValueError("Refresh the inventory with python3 scripts/licenses.py")
-    return next(p["version"] for p in members if p["name"] == "gitrill-app")
+    versions = {p["version"] for p in members}
+    if len(versions) != 1:
+        raise ValueError("Workspace version mismatch")
+    return versions.pop()
 
 
 if __name__ == "__main__":

@@ -3,11 +3,30 @@ use super::*;
 use inspector::Read;
 
 const SIDEBAR: f32 = 200.;
-const SECTIONS: [(&str, I); 4] = [
-    ("settings-general", I::Settings),
-    ("settings-auth", I::Key),
-    ("settings-actions", I::Prompt),
-    ("settings-keys", I::Keyboard),
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+pub(super) enum Section {
+    General,
+    Keys,
+    Git,
+    Auth,
+    Actions,
+    Updates,
+    About,
+}
+use Section::*;
+const SECTIONS: [(Section, &str, I, &str); 7] = [
+    (
+        General,
+        "settings-general",
+        I::Settings,
+        "settings-interface",
+    ),
+    (Keys, "settings-keys", I::Keyboard, "settings-interface"),
+    (Git, "settings-git-diff", I::GitBranch, "settings-tools"),
+    (Auth, "settings-auth", I::Key, "settings-tools"),
+    (Actions, "settings-actions", I::Prompt, "settings-tools"),
+    (Updates, "settings-updates", I::Download, "settings-app"),
+    (About, "settings-about", I::Info, "settings-app"),
 ];
 
 /// Search translated labels and option names, never credential values or shell commands.
@@ -133,14 +152,29 @@ impl GitRillApp {
                                     ui.focus(&search);
                                 }
                                 ui.row().h(4).children(|_| {});
-                                for (i, (key, icon)) in SECTIONS.iter().enumerate() {
-                                    let selected = self.home.settings == i
-                                        && self.home.settings_query.trim().is_empty();
-                                    if category(ui, key, *icon, selected) {
-                                        self.home.settings = i;
-                                        self.home.settings_query.clear();
-                                    }
-                                }
+                                ui.scroll()
+                                    .fill()
+                                    .scrollbar(cpui::Scrollbar::Auto)
+                                    .children(|ui| {
+                                        let mut previous = "";
+                                        for (section, key, icon, group) in SECTIONS {
+                                            if previous != group {
+                                                ui.row().h(28).px(8).items_center().children(
+                                                    |ui| {
+                                                        ui.text(t!(group)).muted().text_sm();
+                                                    },
+                                                );
+                                                previous = group;
+                                            }
+                                            let selected = self.home.settings == section
+                                                && self.home.settings_query.trim().is_empty();
+                                            if category(ui, key, icon, selected) {
+                                                self.home.settings = section;
+                                                self.updates.history_page = None;
+                                                self.home.settings_query.clear();
+                                            }
+                                        }
+                                    });
                             });
                         ui.vertical_separator();
                         let query = self.home.settings_query.trim().to_lowercase();
@@ -156,7 +190,11 @@ impl GitRillApp {
                                     ui.text(t!("repo-settings")).muted();
                                     ui.icon(I::ChevronRight);
                                     let label = if query.is_empty() {
-                                        SECTIONS[self.home.settings].0
+                                        SECTIONS
+                                            .iter()
+                                            .find(|v| v.0 == self.home.settings)
+                                            .unwrap()
+                                            .1
                                     } else {
                                         "settings-search"
                                     };
@@ -164,20 +202,25 @@ impl GitRillApp {
                                     ui.spacer();
                                     close = tool_button(ui, "dialog-close", I::Close, false, false);
                                 });
-                            ui.key((self.home.settings, &query), |ui| {
-                                ui.scroll()
-                                    .fill()
-                                    .scrollbar(cpui::Scrollbar::Auto)
-                                    .scrollbar_gutter()
-                                    .children(|ui| {
-                                        ui.column().w_fill().px(20).pt(4).pb(12).children(|ui| {
-                                            if let Some(key) = self.persistence.warning() {
-                                                ui.alert(t!(key)).warning();
-                                            }
-                                            self.settings_results(ui, &query);
+                            ui.key(
+                                (self.home.settings, &query, self.updates.history_page),
+                                |ui| {
+                                    ui.scroll()
+                                        .fill()
+                                        .scrollbar(cpui::Scrollbar::Auto)
+                                        .scrollbar_gutter()
+                                        .children(|ui| {
+                                            ui.column().w_fill().px(20).pt(4).pb(12).children(
+                                                |ui| {
+                                                    if let Some(key) = self.persistence.warning() {
+                                                        ui.alert(t!(key)).warning();
+                                                    }
+                                                    self.settings_results(ui, &query);
+                                                },
+                                            );
                                         });
-                                    });
-                            });
+                                },
+                            );
                         });
                     });
                 });
@@ -192,17 +235,22 @@ impl GitRillApp {
         let mut remove = None;
         let mut save = false;
         let mut found = false;
-        for (index, (title, _)) in SECTIONS.iter().enumerate() {
-            if query.is_empty() && self.home.settings != index {
+        if self.updates.history_page.is_some() {
+            self.update_history(ui);
+            return;
+        }
+        for (section, title, _, group) in SECTIONS {
+            if query.is_empty() && self.home.settings != section {
                 continue;
             }
-            let filter = if matches(query, title, &[]) {
+            let filter = if matches(query, title, &[group]) {
                 ""
             } else {
                 query
             };
-            match index {
-                0 => {
+            match section {
+                General | Git => {
+                    let general = section == General;
                     let display_filter = if matches(filter, "settings-display", &[]) {
                         ""
                     } else {
@@ -246,7 +294,7 @@ impl GitRillApp {
                             "settings-avatars",
                         ],
                     );
-                    if language {
+                    if language && general {
                         found = true;
                         card(ui, "language-label", |ui| {
                             setting_row(ui, "settings-interface-language", |ui| {
@@ -274,6 +322,8 @@ impl GitRillApp {
                             });
                         });
                     }
+                    let (appearance, view, wrap) =
+                        (appearance && general, view && !general, wrap && !general);
                     if appearance || view || wrap {
                         found = true;
                         card(ui, "settings-display", |ui| {
@@ -324,7 +374,7 @@ impl GitRillApp {
                             }
                         });
                     }
-                    if fetch || version {
+                    if !general && (fetch || version) {
                         found = true;
                         card(ui, "settings-git", |ui| {
                             if fetch {
@@ -367,14 +417,14 @@ impl GitRillApp {
                             }
                         });
                     }
-                    if avatars {
+                    if general && avatars {
                         found = true;
                         card(ui, "settings-avatars", |ui| {
                             save |= self.customize.folder(ui, &mut self.prefs);
                         });
                     }
                 }
-                1 => {
+                Auth => {
                     if ![
                         "git-credentials-ssh-key",
                         "git-credentials-helper",
@@ -428,7 +478,7 @@ impl GitRillApp {
                         }
                     });
                 }
-                2 => {
+                Actions => {
                     let all = matches(
                         filter,
                         "action-custom-actions",
@@ -523,7 +573,35 @@ impl GitRillApp {
                         }
                     });
                 }
-                _ => {
+                Updates => {
+                    if matches(
+                        filter,
+                        title,
+                        &[
+                            "update-auto",
+                            "update-check",
+                            "update-route",
+                            "update-history",
+                            "update-download",
+                            "update-proxy",
+                            "update-restart",
+                        ],
+                    ) {
+                        found = true;
+                        card(ui, title, |ui| save |= self.update_settings(ui));
+                    }
+                }
+                About => {
+                    if matches(
+                        filter,
+                        title,
+                        &["about-description", "about-license", "about-project"],
+                    ) {
+                        found = true;
+                        card(ui, title, |ui| self.about(ui));
+                    }
+                }
+                Keys => {
                     if customize::has_keys(filter) {
                         found = true;
                         card(ui, title, |ui| {

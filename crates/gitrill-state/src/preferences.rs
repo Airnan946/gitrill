@@ -4,6 +4,15 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateRoute {
+    #[default]
+    Auto,
+    Github,
+    Custom,
+}
+
 pub const APP_DIR_NAME: &str = "gitrill";
 pub const PREFERENCES_FILE: &str = "preferences.json";
 const MAX_RECENT_REPOS: usize = 20;
@@ -59,6 +68,9 @@ pub struct Preferences {
     pub clone_parent: Option<PathBuf>,
     pub favorites: std::collections::BTreeSet<PathBuf>,
     pub auto_fetch: bool,
+    pub auto_update_check: bool,
+    pub update_route: UpdateRoute,
+    pub update_proxy: String,
     pub split_diff: bool,
     pub wrap_code: bool,
     pub shortcuts: std::collections::BTreeMap<String, String>,
@@ -84,6 +96,9 @@ impl Default for Preferences {
             clone_parent: None,
             favorites: Default::default(),
             auto_fetch: false,
+            auto_update_check: true,
+            update_route: UpdateRoute::Auto,
+            update_proxy: String::new(),
             split_diff: false,
             wrap_code: false,
             shortcuts: Default::default(),
@@ -334,6 +349,9 @@ mod tests {
         assert_eq!(prefs.recent_repos, [PathBuf::from("a")]);
         assert!(prefs.favorites.contains(Path::new("b")));
         assert!(prefs.default_repos.is_empty());
+        assert!(prefs.auto_update_check && !prefs.auto_fetch);
+        assert_eq!(prefs.update_route, UpdateRoute::Auto);
+        assert!(prefs.update_proxy.is_empty());
         std::fs::write(&path, b"{corrupt").unwrap();
         assert_eq!(
             Preferences::try_load_from(dir.path()).unwrap_err().kind(),

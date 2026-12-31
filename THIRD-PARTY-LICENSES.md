@@ -27,6 +27,12 @@ Versions come from the locked workspace. Each package link points to the corresp
 | [windows-sys 0.61.2](https://docs.rs/crate/windows-sys/0.61.2) | MIT OR Apache-2.0 | Windows process and window APIs |
 | [find-msvc-tools 0.1.18](https://docs.rs/crate/find-msvc-tools/0.1.18) | MIT OR Apache-2.0 | Build only, Windows resource compilation |
 | [cpui-test 0.4.3](https://docs.rs/crate/cpui-test/0.4.3) | Apache-2.0 AND OFL-1.1 | Tests only, including Inter and Geist Mono fonts |
+| [ureq 3.6.1](https://docs.rs/crate/ureq/3.6.1) | MIT OR Apache-2.0 | Streaming update downloads |
+| [rustls 0.23.49](https://docs.rs/crate/rustls/0.23.49) | Apache-2.0 OR ISC OR MIT | HTTPS transport |
+| [ring 0.17.14](https://docs.rs/crate/ring/0.17.14) | Apache-2.0 AND ISC | TLS provider, Ed25519, SHA-256 and random tokens |
+| [base64 0.22.1](https://docs.rs/crate/base64/0.22.1) | MIT OR Apache-2.0 | Signed envelope decoding |
+| [zip 4.6.1](https://docs.rs/crate/zip/4.6.1) | MIT | Windows and macOS update archives |
+| [tar 0.4.47](https://docs.rs/crate/tar/0.4.47) and [flate2 1.2.0](https://docs.rs/crate/flate2/1.2.0) | MIT OR Apache-2.0 | Linux update archives |
 
 ## References and assets
 

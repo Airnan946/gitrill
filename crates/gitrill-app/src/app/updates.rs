@@ -1,0 +1,680 @@
+//! One coordinator per application, independent of the repository read/write queues.
+use super::*;
+use crate::update::{self, Client, Notes, Offer, install};
+use gitrill_state::preferences::UpdateRoute;
+use std::{
+    sync::atomic::{AtomicBool, AtomicU8, Ordering},
+    time::Duration,
+};
+
+#[derive(Default)]
+struct Schedule {
+    next: Option<u64>,
+    last: Option<(u64, u64)>,
+    clock: u64,
+}
+impl Schedule {
+    fn tick(&mut self, enabled: bool, mono: u64, wall: u64) -> bool {
+        if !enabled {
+            *self = Self::default();
+            return false;
+        }
+        let clock = match self.last {
+            None => 0,
+            Some((m, w)) => self.clock + mono.saturating_sub(m).max(wall.saturating_sub(w)),
+        };
+        self.clock = clock;
+        self.last = Some((mono, wall));
+        if self.next.is_some_and(|due| clock < due) {
+            return false;
+        }
+        self.next = Some((clock / 3600 + 1) * 3600);
+        true
+    }
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Task {
+    Restore,
+    Check,
+    Download,
+    History,
+    Prepare,
+}
+enum Done {
+    Checked(Box<Offer>),
+    Downloaded(PathBuf),
+    History(Vec<Notes>),
+    Prepared(install::Pending),
+}
+struct Job {
+    task: Task,
+    manual: bool,
+    worker: thread::JoinHandle<update::Result<Done>>,
+    cancel: Arc<AtomicBool>,
+    progress: Arc<AtomicU8>,
+}
+#[derive(Default)]
+pub(super) struct Updates {
+    schedule: Schedule,
+    started: bool,
+    restarted: bool,
+    logo: std::cell::OnceCell<Bitmap>,
+    restoring: Option<install::Session>,
+    job: Option<Job>,
+    offer: Option<Offer>,
+    notice: Option<&'static str>,
+    ready_after: Duration,
+    checked: Option<u64>,
+    details: bool,
+    notes: Vec<Notes>,
+    english: Option<bool>,
+    pub(super) history_page: Option<usize>,
+}
+impl Drop for Updates {
+    fn drop(&mut self) {
+        if let Some(j) = &self.job {
+            j.cancel.store(true, Ordering::Relaxed)
+        }
+    }
+}
+impl GitRillApp {
+    pub(crate) fn resume_update(&mut self, session: install::Session) {
+        self.pending_open.clone_from(&session.paths);
+        self.updates.restoring = Some(session);
+        self.updates.restarted = true;
+    }
+    fn safe_restart(&self) -> bool {
+        self.instance.is_some()
+            && self.writes.is_empty()
+            && self.create.running.is_none()
+            && self.home.opening.is_empty()
+            && self.pending_open.is_empty()
+            && self
+                .repos
+                .iter()
+                .all(|r| !r.working.mutating && r.commit_message.is_empty())
+            && self.conflict_editor.is_none()
+            && self.interactive_rebase_repo.is_none()
+            && self.custom_actions_draft.is_none()
+            && self.links_draft.is_none()
+            && self.workspace_draft.is_none()
+            && !self.customize.unsaved(&self.prefs)
+            && self.sync.is_none()
+            && self.branch_create_repo.is_none()
+            && self.branch_rename_repo.is_none()
+            && self.stash_create_repo.is_none()
+            && self.tag_create_repo.is_none()
+            && self.worktree_create_repo.is_none()
+            && self.submodule_add_repo.is_none()
+            && self.remote_add_repo.is_none()
+            && self.remote_settings_repo.is_none()
+            && self.remote_rename_repo.is_none()
+            && self.remote_url_repo.is_none()
+            && self.apply_patch_repo.is_none()
+            && self.archive_repo.is_none()
+            && self.format_patch_repo.is_none()
+    }
+    fn run_update(&mut self, ui: &mut Ui<'_>, task: Task, manual: bool) {
+        if let Some(job) = &mut self.updates.job {
+            if job.task == Task::Check && task == Task::Check {
+                job.manual |= manual
+            }
+            return;
+        }
+        if task == Task::Prepare
+            && let Some(reason) = self.persistence.warning()
+        {
+            ui.toast(t!(reason));
+            return;
+        }
+        if task == Task::Prepare && !self.safe_restart() {
+            ui.toast(t!("update-busy"));
+            return;
+        }
+        let client = Client {
+            mode: self.prefs.update_route,
+            proxy: self.prefs.update_proxy.clone(),
+        };
+        let target = self
+            .updates
+            .offer
+            .as_ref()
+            .map(|o| (o.release.clone(), o.kind));
+        let session = install::Session {
+            paths: self
+                .repos
+                .iter()
+                .filter(|r| !self.home.is_sample(&r.path))
+                .map(|r| r.path.clone())
+                .collect(),
+            active: self
+                .active_repo()
+                .filter(|r| !self.home.is_sample(&r.path))
+                .map(|r| r.path.clone()),
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(AtomicU8::new(0));
+        let (stop, p) = (cancel.clone(), progress.clone());
+        let waker = ui.waker();
+        self.updates.notice = None;
+        let worker = thread::spawn(move || {
+            let result = (|| match task {
+                Task::Check | Task::Restore => client
+                    .check(&stop, task == Task::Restore)
+                    .map(Box::new)
+                    .map(Done::Checked),
+                Task::Download => {
+                    let (r, k) = target.ok_or("update-missing")?;
+                    client
+                        .download(&r, k, &stop, &|v| {
+                            p.store(v, Ordering::Relaxed);
+                            waker.wake()
+                        })
+                        .map(Done::Downloaded)
+                }
+                Task::History => client
+                    .history(&target.ok_or("update-missing")?.0, &stop)
+                    .map(Done::History),
+                Task::Prepare => {
+                    install::prepare(session, &target.ok_or("update-missing")?.0.version)
+                        .map(Done::Prepared)
+                }
+            })();
+            waker.wake();
+            result
+        });
+        self.updates.job = Some(Job {
+            task,
+            manual,
+            worker,
+            cancel,
+            progress,
+        });
+        ui.request_repaint();
+    }
+    pub(super) fn poll_updates(&mut self, ui: &mut Ui<'_>) -> bool {
+        let native = self.instance.is_some() && self.persistence.warning().is_none();
+        if !self.updates.started {
+            self.updates.started = true;
+            self.updates.notes = update::bundled();
+            if native && !update::KEY.is_empty() {
+                self.run_update(ui, Task::Restore, false);
+                ui.request_repaint();
+            }
+            return false;
+        }
+        if self.home.opening.is_empty()
+            && self.pending_open.is_empty()
+            && let Some(session) = self.updates.restoring.take()
+        {
+            self.repos.sort_by_key(|repo| {
+                session
+                    .paths
+                    .iter()
+                    .position(|p| p == &repo.path)
+                    .unwrap_or(usize::MAX)
+            });
+            if let Some(idx) = self
+                .repos
+                .iter()
+                .position(|repo| session.active.as_ref() == Some(&repo.path))
+            {
+                self.show_repo(idx);
+            } else {
+                self.active_repo = None;
+                self.page = Page::Welcome;
+            }
+        }
+        if native && std::mem::take(&mut self.updates.restarted) {
+            thread::spawn(|| {
+                let _ = install::acknowledge();
+            });
+            ui.toast(t!("update-complete"));
+        }
+        let enabled = native
+            && !cfg!(debug_assertions)
+            && !update::KEY.is_empty()
+            && self.prefs.auto_update_check;
+        if !enabled {
+            self.updates.schedule = Schedule::default();
+        }
+        if self.updates.job.is_none()
+            && self
+                .updates
+                .schedule
+                .tick(enabled, ui.elapsed().as_secs(), update::now())
+            && self
+                .updates
+                .offer
+                .as_ref()
+                .is_none_or(|o| o.ready.is_none())
+        {
+            self.run_update(ui, Task::Check, false)
+        }
+        if enabled {
+            let schedule = &self.updates.schedule;
+            ui.request_repaint_after(Duration::from_secs(
+                schedule
+                    .next
+                    .unwrap_or(60)
+                    .saturating_sub(schedule.clock)
+                    .clamp(1, 60),
+            ))
+        }
+        if let Some(job) = self.updates.job.as_ref() {
+            if !enabled && !job.manual && job.task == Task::Check {
+                job.cancel.store(true, Ordering::Relaxed)
+            }
+            if !job.worker.is_finished() {
+                ui.request_repaint_after(Duration::from_millis(150));
+                if job.task == Task::Prepare {
+                    ui.column().fill().items_center().children(|ui| {
+                        ui.spacer();
+                        ui.spinner();
+                        ui.text(t!("update-preparing"));
+                        ui.spacer();
+                    });
+                    return true;
+                }
+                return false;
+            }
+            let job = self.updates.job.take().unwrap();
+            ui.request_repaint();
+            let result = job.worker.join().unwrap_or(Err("update-invalid"));
+            if job.cancel.load(Ordering::Relaxed) {
+                if job.manual {
+                    self.updates.notice = Some("update-cancelled")
+                }
+                return false;
+            }
+            let notice = match result {
+                Ok(Done::Checked(o)) => {
+                    if job.task == Task::Check {
+                        self.updates.checked = Some(update::now())
+                    }
+                    let key = if o.release.newer() {
+                        "update-available"
+                    } else {
+                        "update-current"
+                    };
+                    if job.task == Task::Restore {
+                        self.updates.checked = o.checked;
+                    }
+                    if o.recovery && job.task == Task::Restore {
+                        self.updates.details = true;
+                        ui.toast(t!("update-recovery"));
+                    }
+                    self.updates.offer = Some(*o);
+                    self.updates.ready_after = ui.elapsed() + Duration::from_millis(800);
+                    (job.task == Task::Check).then_some(key)
+                }
+                Ok(Done::History(items)) => {
+                    self.updates.notes = items;
+                    None
+                }
+                Ok(Done::Downloaded(path)) => {
+                    if let Some(o) = &mut self.updates.offer {
+                        o.ready = Some(path)
+                    }
+                    self.updates.ready_after = ui.elapsed() + Duration::from_millis(800);
+                    Some("update-ready")
+                }
+                Ok(Done::Prepared(pending)) => {
+                    if !self.safe_restart() {
+                        Some("update-busy")
+                    } else if !self.flush_preferences() {
+                        Some("preferences-write-failed")
+                    } else if pending.commit().is_err() {
+                        Some("update-recovery")
+                    } else {
+                        ui.quit();
+                        return true;
+                    }
+                }
+                Err(_) if job.task == Task::Restore => None,
+                Err(key) => {
+                    if job.task == Task::Prepare || job.manual {
+                        self.updates.details = true;
+                    }
+                    Some(key)
+                }
+            };
+            self.updates.notice = notice;
+            if job.manual
+                && let Some(key) = notice
+            {
+                ui.toast(t!(key));
+            }
+        }
+        false
+    }
+    pub(super) fn update_button(&mut self, ui: &mut Ui<'_>, bar: bool) {
+        let u = &self.updates;
+        let mut label = format!("v{}", update::VERSION);
+        let offer = u.offer.as_ref().filter(|o| o.release.newer());
+        let (action, key) = match u.job.as_ref().map(|j| j.task) {
+            Some(Task::Download) => {
+                let pct = u.job.as_ref().unwrap().progress.load(Ordering::Relaxed);
+                label.push_str(&format!(" · {pct}%"));
+                (
+                    None,
+                    if pct == 100 {
+                        "update-verifying"
+                    } else {
+                        "update-downloading"
+                    },
+                )
+            }
+            Some(Task::Prepare) => (None, "update-preparing"),
+            Some(_) => (Some(Task::Check), "update-checking"),
+            None if offer.is_some_and(|o| o.ready.is_some()) => {
+                label = t!("update-restart").to_string();
+                (Some(Task::Prepare), "update-restart")
+            }
+            None if offer.is_some() => (Some(Task::Download), "update-download"),
+            None => (Some(Task::Check), "update-check"),
+        };
+        let mut hint = t!(key).to_string();
+        if let Some(o) = offer
+            && action == Some(Task::Download)
+            && let Ok(a) = o.release.asset(o.kind)
+        {
+            hint = format!(
+                "{} {} · {:.1} MB",
+                hint,
+                o.release.tag,
+                a.file.size as f64 / 1e6
+            );
+        }
+        let clicked = if bar {
+            let button = ui
+                .button(&label)
+                .small()
+                .ghost()
+                .tooltip(&hint)
+                .aria_label(&hint);
+            if u.job.is_some() {
+                button.icon_end(I::Refresh).clicked()
+            } else if action == Some(Task::Download) {
+                button.icon_end(I::ArrowUp).clicked()
+            } else {
+                button.clicked()
+            }
+        } else {
+            ui.button(&hint)
+                .primary()
+                .disabled(u.job.as_ref().is_some_and(|j| j.task != Task::Check))
+                .clicked()
+        };
+        if clicked {
+            if let Some(task) = action {
+                if task != Task::Prepare || ui.elapsed() >= self.updates.ready_after {
+                    self.run_update(ui, task, true)
+                }
+            } else if bar {
+                self.show_settings(ui, preferences::Section::Updates)
+            }
+        }
+    }
+    pub(super) fn update_settings(&mut self, ui: &mut Ui<'_>) -> bool {
+        let mut save = false;
+        ui.row()
+            .w_fill()
+            .h(52)
+            .items_center()
+            .gap(8)
+            .children(|ui| {
+                ui.text(format!("GitRill v{}", update::VERSION))
+                    .font_semibold();
+                ui.spacer();
+                if let Some(job) = &self.updates.job {
+                    ui.spinner();
+                    if job.task == Task::Download {
+                        ui.text(format!("{}%", job.progress.load(Ordering::Relaxed)));
+                        if ui.button(t!("action-cancel")).ghost().clicked() {
+                            job.cancel.store(true, Ordering::Relaxed)
+                        }
+                    }
+                }
+                self.update_button(ui, false);
+            });
+        if let Some(key) = self.updates.notice {
+            ui.text(t!(key)).w_fill().muted().text_sm();
+        }
+        if let Some(o) = &self.updates.offer
+            && o.release.newer()
+        {
+            ui.text(&o.release.tag).font_semibold();
+            notes(ui, &o.release.notes, self.language.tag() == "en-US");
+        }
+        preferences::setting_row(ui, "update-auto", |ui| {
+            save |= ui
+                .switch(&mut self.prefs.auto_update_check, "")
+                .aria_label(t!("update-auto"))
+                .changed();
+        });
+        ui.separator();
+        ui.row()
+            .w_fill()
+            .h(42)
+            .gap(8)
+            .items_center()
+            .children(|ui| {
+                if ui
+                    .button(t!("update-history"))
+                    .icon(I::History)
+                    .ghost()
+                    .clicked()
+                {
+                    self.updates.history_page = Some(0);
+                    if self.updates.offer.is_some() {
+                        self.run_update(ui, Task::History, true)
+                    }
+                }
+                ui.spacer();
+                if ui.button(t!("update-details")).ghost().clicked() {
+                    self.updates.details ^= true
+                }
+            });
+        if self.updates.details {
+            if let Some(o) = &self.updates.offer {
+                if o.recovery {
+                    ui.alert(t!("update-recovery")).warning();
+                }
+                ui.text(format!("{}  {}", o.kind, o.source))
+                    .text_sm()
+                    .muted();
+                if let Some(path) = &o.ready {
+                    ui.text(path.display().to_string()).w_fill().selectable();
+                }
+            }
+            if self.updates.offer.is_some()
+                && self.updates.job.is_none()
+                && ui.button(t!("update-recheck")).ghost().clicked()
+            {
+                self.run_update(ui, Task::Check, true);
+            }
+            if let Some(time) = self.updates.checked {
+                ui.text(format!(
+                    "{}  {} min",
+                    t!("update-last"),
+                    update::now().saturating_sub(time) / 60
+                ))
+                .text_sm()
+                .muted();
+            }
+            preferences::setting_row(ui, "update-route", |ui| {
+                use UpdateRoute::*;
+                save |= ui
+                    .select(
+                        &mut self.prefs.update_route,
+                        &[
+                            (Auto, t!("update-route-auto").to_string().as_str()),
+                            (Github, "GitHub"),
+                            (Custom, t!("update-proxy").to_string().as_str()),
+                        ],
+                    )
+                    .changed();
+            });
+            if self.prefs.update_route == UpdateRoute::Custom {
+                save |= ui
+                    .text_input(&mut self.prefs.update_proxy)
+                    .aria_label(t!("update-proxy"))
+                    .w_fill()
+                    .changed();
+                if !update::valid_proxy(&self.prefs.update_proxy) {
+                    ui.text(t!("update-proxy-invalid"))
+                        .text_sm()
+                        .w_fill()
+                        .muted();
+                }
+            }
+            ui.text(t!("update-privacy")).w_fill().muted().text_sm();
+            external(ui, "update-releases", format!("{}/releases", update::URL));
+        }
+        save
+    }
+    pub(super) fn update_history(&mut self, ui: &mut Ui<'_>) {
+        let u = &mut self.updates;
+        let page = u.history_page.unwrap_or_default();
+        let mut english = u.english.unwrap_or(self.language.tag() == "en-US");
+        ui.row()
+            .w_fill()
+            .h(44)
+            .items_center()
+            .gap(8)
+            .children(|ui| {
+                if ui.button(t!("update-back")).ghost().clicked() {
+                    u.history_page = None;
+                }
+                ui.spacer();
+                ui.segmented(&mut english).children(|s| {
+                    s.item(false, "中文");
+                    s.item(true, "English");
+                });
+            });
+        u.english = Some(english);
+        if let Some(key) = u.notice {
+            ui.text(t!(key)).text_sm().muted();
+        }
+        for item in u.notes.iter().skip(page).take(1) {
+            ui.row().w_fill().items_center().gap(8).children(|ui| {
+                ui.text(format!("v{}", item.version)).font_semibold();
+                if item.version == update::VERSION {
+                    ui.text(t!("update-installed")).muted();
+                }
+            });
+            notes(ui, item, english);
+            external(
+                ui,
+                "update-releases",
+                format!("{}/releases/tag/v{}", update::URL, item.version),
+            );
+        }
+        ui.row().gap(8).children(|ui| {
+            if page > 0 && ui.button(t!("update-newer")).clicked() {
+                u.history_page = Some(page - 1)
+            }
+            if page + 1 < u.notes.len() && ui.button(t!("update-older")).clicked() {
+                u.history_page = Some(page + 1)
+            }
+        });
+    }
+    pub(super) fn about(&self, ui: &mut Ui<'_>) {
+        ui.row()
+            .w_fill()
+            .h(52)
+            .items_center()
+            .gap(10)
+            .children(|ui| {
+                let logo = self.updates.logo.get_or_init(|| {
+                    Bitmap::from_png(include_bytes!("../../../../logo.png")).expect("GitRill logo")
+                });
+                ui.image(logo).size(36, 36);
+                ui.text(format!("GitRill v{}", update::VERSION))
+                    .font_semibold();
+            });
+        ui.text(t!("about-description")).w_fill();
+        ui.text(env!("GITRILL_COPYRIGHT")).text_sm().muted();
+        ui.text(t!("about-license")).w_fill().text_sm().muted();
+        external(ui, "about-project", update::URL.into());
+        for (key, file) in [
+            ("about-license-link", "LICENSE-APACHE"),
+            ("about-notice", "NOTICE"),
+            ("about-third", "THIRD-PARTY-LICENSES.md"),
+        ] {
+            let branch = if update::KEY.is_empty() {
+                "main".into()
+            } else {
+                format!("v{}", update::VERSION)
+            };
+            external(ui, key, format!("{}/blob/{branch}/{file}", update::URL))
+        }
+    }
+}
+fn external(ui: &mut Ui<'_>, key: &str, url: String) {
+    ui.row()
+        .w_fill()
+        .h(36)
+        .items_center()
+        .gap(6)
+        .children(|ui| {
+            if ui
+                .button(t!(key))
+                .ghost()
+                .icon_end(I::ArrowUpRight)
+                .tooltip(&url)
+                .clicked()
+                && links::launch(url.clone()).is_err()
+            {
+                ui.copy_text(url.clone());
+                ui.toast(t!("toast-link-copied"));
+            }
+            ui.spacer();
+            if tool_button(ui, "update-copy", I::Copy, false, false) {
+                ui.copy_text(url);
+                ui.toast(t!("toast-link-copied"));
+            }
+        });
+}
+fn notes(ui: &mut Ui<'_>, n: &Notes, english: bool) {
+    let mut last = "";
+    for e in &n.entries {
+        if last != e.category {
+            let label = match e.category.as_str() {
+                "added" => "update-added",
+                "improved" => "update-improved",
+                "fixed" => "update-fixed",
+                "installation" => "update-installation",
+                _ => "update-highlights",
+            };
+            ui.text(t!(label)).muted().text_sm();
+            last = &e.category;
+        }
+        let text = if english { &e.en } else { &e.zh };
+        let prefix = if e.platform == "all" {
+            String::new()
+        } else {
+            format!("{} · ", e.platform)
+        };
+        ui.text(format!("• {prefix}{text}")).w_fill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn auto_check_keeps_origin_across_sleep_and_clock_changes() {
+        let mut s = Schedule::default();
+        assert!(s.tick(true, 90, 5000));
+        assert!(!s.tick(true, 3689, 8599));
+        assert!(s.tick(true, 3690, 8600));
+        assert!(s.tick(true, 7290, 4000));
+        assert!(s.tick(true, 7291, 11201));
+        assert!(!s.tick(true, 7292, 11202));
+        assert!(!s.tick(false, 20000, 50000));
+        assert!(s.tick(true, 20001, 50001));
+        assert!(!s.tick(true, 20002, 50002));
+    }
+}

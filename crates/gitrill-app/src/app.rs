@@ -35,6 +35,7 @@ mod sample;
 pub(crate) mod selection;
 mod sync;
 mod tools;
+mod updates;
 mod viewer;
 mod writes;
 use writes::request_id;
@@ -664,6 +665,7 @@ fn prepare_file_diff(
 
 pub struct GitRillApp {
     customize: customize::Customization,
+    updates: updates::Updates,
     next_fetch: Option<std::time::Duration>,
     home: home::Home,
     create: create::CreateRepo,
@@ -779,6 +781,7 @@ impl GitRillApp {
         let (task_tx, task_rx) = mpsc::channel();
         GitRillApp {
             customize: Default::default(),
+            updates: Default::default(),
             next_fetch: None,
             home: home::Home::new(),
             create: Default::default(),
@@ -1465,6 +1468,9 @@ impl App for GitRillApp {
         ui.set_toast_position(cpui::ToastPosition::BottomRight);
         self.poll_background(&waker);
         self.poll_watchers(&waker);
+        if self.poll_updates(ui) {
+            return;
+        }
         self.poll_auto_fetch(ui);
         let pending = std::mem::take(&mut self.pending_open);
         for path in pending {

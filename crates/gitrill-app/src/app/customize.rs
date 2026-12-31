@@ -65,6 +65,16 @@ pub(super) struct Customization {
     avatars: Read<HashMap<String, Bitmap>>,
 }
 impl Customization {
+    pub fn unsaved(&self, prefs: &Preferences) -> bool {
+        COMMANDS.iter().zip(&self.draft).any(|((id, default), s)| {
+            s.trim()
+                != prefs
+                    .shortcuts
+                    .get(*id)
+                    .map(String::as_str)
+                    .unwrap_or(default)
+        })
+    }
     pub fn reset_key_draft(&mut self) {
         self.draft.clear();
     }

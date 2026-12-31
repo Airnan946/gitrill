@@ -33,7 +33,7 @@ pub(super) struct Home {
     sample: Read<tempfile::TempDir>,
     scan: Read<gitrill_git::ScanOutcome>,
     checked: Vec<bool>,
-    pub(super) settings: usize,
+    pub(super) settings: preferences::Section,
     pub(super) settings_query: String,
 }
 impl Home {
@@ -72,7 +72,7 @@ impl Home {
             sample: Read::Idle,
             scan: Read::Idle,
             checked: vec![],
-            settings: 0,
+            settings: preferences::Section::General,
             settings_query: String::new(),
         }
     }
@@ -784,8 +784,9 @@ impl GitRillApp {
             }
         }
     }
-    pub(super) fn show_settings(&mut self, ui: &mut Ui<'_>, tab: usize) {
+    pub(super) fn show_settings(&mut self, ui: &mut Ui<'_>, tab: preferences::Section) {
         self.home.settings = tab;
+        self.updates.history_page = None;
         self.home.settings_query.clear();
         self.customize.reset_key_draft();
         self.open_repo_dialog(ui, "preferences");
@@ -838,6 +839,7 @@ impl GitRillApp {
             .gap(8)
             .items_center()
             .children(|ui| {
+                self.update_button(ui, true);
                 let ok = matches!(self.home.version, Read::Ready(_));
                 ui.text("●")
                     .text_sm()
@@ -847,7 +849,11 @@ impl GitRillApp {
                         ui.text(format!("Git {v}")).muted().text_sm();
                     }
                     Read::Failed(e) => {
-                        ui.text(e).text_sm().text_color(theme.danger).truncate();
+                        ui.text(chrome::clipped(e, 22))
+                            .text_sm()
+                            .text_color(theme.danger)
+                            .truncate()
+                            .tooltip(e);
                     }
                     _ => {
                         ui.text("Git").text_sm().muted();
@@ -861,8 +867,9 @@ impl GitRillApp {
                         .text_color(theme.muted_foreground);
                     ui.text(chrome::clipped(
                         r.snapshot.branch.as_deref().unwrap_or("HEAD"),
-                        22,
+                        if ui.window_size().0 < 1050. { 12 } else { 22 },
                     ))
+                    .tooltip(r.snapshot.branch.as_deref().unwrap_or("HEAD"))
                     .muted()
                     .text_sm();
                     if !r.snapshot.changes.is_empty() || r.mode != RepoMode::WorkingCopy {
@@ -900,15 +907,6 @@ impl GitRillApp {
                     ui.text(e).truncate().text_color(theme.danger).text_sm();
                 }
                 ui.spacer();
-                if ui
-                    .button(t!("settings-keys"))
-                    .icon(I::Keyboard)
-                    .small()
-                    .ghost()
-                    .clicked()
-                {
-                    self.show_settings(ui, 3);
-                }
                 // Keep the 24 px hit targets while sizing the icons independently of the status text.
                 let icons = cpui::Theme {
                     foreground: theme.muted_foreground,
@@ -917,11 +915,14 @@ impl GitRillApp {
                     ..theme
                 };
                 ui.with_theme(icons, |ui| {
+                    if tool_button(ui, "settings-keys", I::Keyboard, false, false) {
+                        self.show_settings(ui, preferences::Section::Keys);
+                    }
                     if tool_button(ui, "nav-commands", I::Terminal, false, false) {
                         self.open_palette(ui);
                     }
                     if tool_button(ui, "repo-settings", I::Gear, false, false) {
-                        self.show_settings(ui, 0);
+                        self.show_settings(ui, preferences::Section::General);
                     }
                 });
             });
