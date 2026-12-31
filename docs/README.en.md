@@ -48,7 +48,7 @@ Choose **Open sample repository** on the welcome screen or in the command palett
 Drag a repository folder into the window, or open, clone or create one from the welcome screen. Scan a parent directory to import several projects, then organize them with groups, favorites and tabs.
 
 - **Find the source of a change.** Search by author, message, SHA, path or content. Jump from file history or blame to the commit graph.
-- **Review files.** Compare images side by side, slide a divider across them or overlay two versions. Inspect binary files in hex.
+- **Review files.** Text diffs show three lines around each change. Click a folded row to reveal just that section or expand the entire file from the toolbar. Compare images side by side, slide a divider across them or overlay two versions. Inspect binary files in hex.
 - **Manage history.** Merge, rebase, cherry-pick or revert. When cherry-picking or reverting a merge, select the mainline parent and preview the changes. Resolve conflicts one block at a time and edit the result.
 - **Sync with remotes.** Force pushes use an explicit `--force-with-lease`. If the remote branch differs from the expected state in the preview, Git refuses the push. Fetch and review the changes before retrying.
 

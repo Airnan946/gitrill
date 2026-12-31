@@ -80,7 +80,16 @@ impl WorkingPane {
                             {
                                 self.action = Some(self.selection.action(repo, true, change));
                             }
-                            if repo.working.diff_model.is_some() {
+                            if let Some(model) = &repo.working.diff_model {
+                                if self.pending_scroll_row.is_some_and(|n| {
+                                    self.folds
+                                        .rows(model, controls.single_column)
+                                        .visible(n)
+                                        .is_none()
+                                }) {
+                                    self.folds.toggle_all();
+                                }
+                                context_button(ui, model, &mut self.folds);
                                 wrap_button(ui, &mut controls.wrap);
                             }
                             if tool_button(
@@ -321,15 +330,16 @@ impl WorkingPane {
                                         model,
                                         &mut self.selected_rows,
                                         diff::Options {
+                                            folds: Some(&mut self.folds),
                                             single: controls.single_column,
                                             wrap: controls.wrap,
                                             selectable: show_tools && preview.line_editable(),
                                             highlighted: current_block,
                                             jump: self.pending_scroll_row.take(),
                                         },
-                                        if can_edit { blocks } else { &[] },
+                                        blocks,
                                     );
-                                    if let Some(hit) = hover {
+                                    if let Some(hit) = hover.filter(|_| can_edit) {
                                         let action = ui.key(
                                             (model.rows.as_ptr() as usize, staged, hit.index),
                                             |ui| {
@@ -421,7 +431,22 @@ fn hunk_actions(
     staged: bool,
     busy: bool,
 ) -> Option<file_rows::Action> {
-    let width = if staged { 88. } else { 146. };
+    let (key, tip, icon) = if staged {
+        ("quick-unstage", "diff-unstage-hunk", I::Minus)
+    } else {
+        ("quick-stage", "diff-stage-hunk", I::Plus)
+    };
+    let theme = ui.theme();
+    let fonts = ui.font_system();
+    let measure = |key: &str| {
+        fonts
+            .measure(cpui::Font::ui(theme.font_size_sm), &t!(key).to_string())
+            .ceil()
+            + 38.
+    };
+    let stage = measure(key);
+    let discard = measure("confirm-discard-confirm");
+    let width = stage + if staged { 0. } else { discard + 1. } + 4.;
     if row.w < width + 24. {
         return None;
     }
@@ -429,34 +454,52 @@ fn hunk_actions(
     ui.overlay(place)
         .w(width)
         .h(row.h)
-        .rounded(6)
-        .shadow_md()
+        .rounded_md()
+        .bordered()
+        .shadow_sm()
         .bg_surface()
         .children(|ui| {
-            ui.row().fill().gap(2).items_center().children(|ui| {
-                let (key, tip) = if staged {
-                    ("quick-unstage", "diff-unstage-hunk")
-                } else {
-                    ("quick-stage", "diff-stage-hunk")
+            ui.row().fill().px(2).gap(1).items_center().children(|ui| {
+                let button = |ui: &mut Ui<'_>, key: &str, tip: &str, icon, ink, width: f32| {
+                    ui.with_theme(
+                        cpui::Theme {
+                            foreground: ink,
+                            muted: theme.surface.mix(ink, 0.11),
+                            control_height_sm: row.h - 4.,
+                            radius: 4.,
+                            ..theme
+                        },
+                        |ui| {
+                            ui.button(t!(key))
+                                .ghost()
+                                .icon(icon)
+                                .tooltip(t!(tip))
+                                .small()
+                                .w(width)
+                                .disabled(busy)
+                                .clicked()
+                        },
+                    )
                 };
-                if ui
-                    .button(t!(key))
-                    .tooltip(t!(tip))
-                    .small()
-                    .w_fill()
-                    .disabled(busy)
-                    .clicked()
-                {
+                if button(
+                    ui,
+                    key,
+                    tip,
+                    icon,
+                    gitrill_ui::theme::selection_ink(&theme),
+                    stage,
+                ) {
                     return Some(file_rows::Action::StageToggle);
                 }
                 if !staged
-                    && ui
-                        .button(t!("confirm-discard-confirm"))
-                        .tooltip(t!("diff-discard-hunk"))
-                        .small()
-                        .w_fill()
-                        .disabled(busy)
-                        .clicked()
+                    && button(
+                        ui,
+                        "confirm-discard-confirm",
+                        "diff-discard-hunk",
+                        I::Undo,
+                        theme.danger,
+                        discard,
+                    )
                 {
                     return Some(file_rows::Action::Discard);
                 }

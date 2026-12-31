@@ -283,7 +283,7 @@ fn reviewed_lines_refuse_new_worktree_index_and_conversion_rules() {
     let fresh = git.review_working_file(&info, &current(), false).unwrap();
     repo.write(".gitattributes", "file text eol=lf\n");
     assert!(
-        !git.review_working_file(&info, &current(), false)
+        git.review_working_file(&info, &current(), false)
             .unwrap()
             .line_editable()
     );
@@ -295,4 +295,49 @@ fn reviewed_lines_refuse_new_worktree_index_and_conversion_rules() {
     let missing = current();
     repo.run(&["rm", "--cached", "-f", "file"]);
     assert!(git.working_file_diff(&info, &missing, false).is_err());
+}
+
+#[test]
+fn lf_attributes_allow_an_unterminated_addition_but_block_conversions() {
+    let repo = TestRepo::new();
+    repo.write(".gitattributes", "NOTICE text eol=lf\n");
+    repo.write("NOTICE", "first\nlast\n");
+    repo.commit("Base");
+    let git = repo.git();
+    let info = git.open(&repo.root).unwrap();
+    let current = || {
+        git.status(&info)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.path == "NOTICE")
+            .unwrap()
+    };
+    repo.write("NOTICE", "changed\nlast\n新增");
+    git.stage_lines(&info, &current(), &[2]).unwrap();
+    assert_eq!(
+        repo.try_run(&["show", ":NOTICE"]).stdout,
+        "first\nlast\n新增".as_bytes()
+    );
+    git.unstage_lines(&info, &current(), &[2]).unwrap();
+    assert_eq!(repo.try_run(&["show", ":NOTICE"]).stdout, b"first\nlast\n");
+    git.discard_lines(&info, &current(), &[2]).unwrap();
+    assert_eq!(
+        std::fs::read(repo.root.join("NOTICE")).unwrap(),
+        b"changed\nlast\n"
+    );
+    repo.write("NOTICE", "changed\r\nlast\r\n");
+    assert!(
+        !git.review_working_file(&info, &current(), false)
+            .unwrap()
+            .line_editable()
+    );
+    repo.write("NOTICE", "changed\nlast\n");
+    for attrs in ["text eol=crlf", "text eol=lf filter=custom", "ident"] {
+        repo.write(".gitattributes", &format!("NOTICE {attrs}\n"));
+        assert!(
+            !git.review_working_file(&info, &current(), false)
+                .unwrap()
+                .line_editable()
+        );
+    }
 }

@@ -202,7 +202,16 @@ impl Viewer {
                     .muted()
                     .truncate()
                     .w_fill();
-                if d.model.is_some() {
+                if let Some(model) = &d.model {
+                    if self.pending_scroll_row.is_some_and(|n| {
+                        d.folds
+                            .rows(model, app.diff_single_column)
+                            .visible(n)
+                            .is_none()
+                    }) {
+                        d.folds.toggle_all();
+                    }
+                    context_button(ui, model, &mut d.folds);
                     wrap_button(ui, &mut app.prefs.wrap_code);
                     goto = ui.button(t!("goto-line")).ghost().small().clicked();
                     ui.segmented(&mut app.diff_single_column)
@@ -223,6 +232,7 @@ impl Viewer {
                 &mut BTreeSet::new(),
                 diff::Options {
                     single,
+                    folds: Some(&mut d.folds),
                     wrap: app.prefs.wrap_code,
                     jump: self.pending_scroll_row.take(),
                     ..Default::default()
@@ -362,7 +372,7 @@ impl Viewer {
                         } else {
                             ui.row().w(257).children(|_| {});
                         }
-                        selection.line(ui, visual, &line.text);
+                        selection.line(ui, visual, 0, text);
                     });
             });
         selection.finish(ui, &list, text);

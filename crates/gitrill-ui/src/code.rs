@@ -288,10 +288,7 @@ pub fn sources(ui: &mut Ui<'_>, left: &str, right: Option<&str>, wrap: bool) {
                 ui.row().fill().gap(12).children(|ui| {
                     for side in 0..columns {
                         ui.row().fill().px(10).bg(theme.background).children(|ui| {
-                            let value = text(view.layout.line(row), side).unwrap_or("");
-                            selection.cell(ui, row, side, value, |ui, part, selected| {
-                                crate::text_selection::plain(ui, value, part, selected);
-                            });
+                            selection.line(ui, row, side, text);
                         });
                     }
                 });

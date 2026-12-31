@@ -29,6 +29,7 @@ pub struct TextSelection<'a> {
     key: (usize, usize),
     span: Option<Span>,
     previous: Option<Span>,
+    started: bool,
     // Geometry from the same layout as the pointer event.
     cell: Option<(usize, cpui::Rect)>,
     size: f32,
@@ -38,7 +39,7 @@ impl<'v> TextSelection<'v> {
     pub fn begin(ui: &mut Ui<'_>, document: usize, mode: usize, view: &'v View) -> Self {
         let key = (document, mode);
         let previous = ui.local(("line-selection", key), || None::<Span>);
-        let span = if ui.input().pressed || ui.key_pressed(Key::Escape) {
+        let span = if ui.key_pressed(Key::Escape) {
             None
         } else {
             previous
@@ -48,21 +49,24 @@ impl<'v> TextSelection<'v> {
             view,
             span,
             previous,
+            started: false,
             cell: None,
             size: ui.theme().font_size,
         }
     }
 
-    pub fn cell(
+    pub(crate) fn cell<'a>(
         &mut self,
         ui: &mut Ui<'_>,
         row: usize,
         column: usize,
-        text: &str,
+        line: impl Fn(usize, usize) -> Option<&'a str>,
+        words: Option<(&[Range<usize>], cpui::Color)>,
         draw: impl FnOnce(&mut Ui<'_>, Range<usize>, Range<usize>),
     ) {
         let visual = row;
         let row = self.view.layout.line(visual);
+        let text = line(row, column).unwrap_or_default();
         let fragment = self.view.layout.part(visual, column, text.len());
         let x = self.view.layout.offset(self.view.x, column);
         let font = Font::mono(self.size);
@@ -106,7 +110,86 @@ impl<'v> TextSelection<'v> {
                     .h_fill()
                     .items_center()
                     .translate(-shift, 0.)
-                    .children(|ui| draw(ui, part, selected));
+                    .children(|ui| {
+                        let marks = words.filter(|(ranges, _)| !ranges.is_empty());
+                        if selected.is_empty() && marks.is_none() {
+                            draw(ui, part, selected);
+                            return;
+                        }
+                        // Measure exactly the clipped fragment used for glyphs. Syntax runs
+                        // never split a background. Adjacent visual rows can share an edge.
+                        let fonts = ui.font_system();
+                        let pixels = |s: &str, part: &Range<usize>, range: &Range<usize>| {
+                            let start = range.start.max(part.start);
+                            let end = range.end.min(part.end);
+                            if start >= end {
+                                return None;
+                            }
+                            let slice = &s[part.clone()];
+                            let at =
+                                |i| fonts.caret_x(font, slice, TextDirection::Ltr, i - part.start);
+                            let (a, b) = (at(start), at(end));
+                            Some(a.min(b)..a.max(b))
+                        };
+                        let neighbor = |v: usize| {
+                            let span = self.span?;
+                            let layout = &self.view.layout;
+                            if v >= layout.len() {
+                                return None;
+                            }
+                            let n = layout.line(v);
+                            let s = line(n, column)?;
+                            let other = layout.part(v, column, s.len());
+                            let mut extent = pixels(s, &other, &span.range(n, s.len()))?;
+                            extent.start -= x - shift;
+                            extent.end -= x - shift;
+                            Some(extent)
+                        };
+                        let selection = pixels(text, &part, &selected).map(|extent| {
+                            (
+                                extent,
+                                visual.checked_sub(1).and_then(neighbor),
+                                neighbor(visual + 1),
+                            )
+                        });
+                        let words = marks.map(|(ranges, bg)| {
+                            (
+                                ranges
+                                    .iter()
+                                    .filter_map(|r| pixels(text, &part, r))
+                                    .collect::<Vec<_>>(),
+                                bg,
+                            )
+                        });
+                        ui.stack().fill().children(|ui| {
+                            ui.canvas(cpui::Sizing::FILL, cpui::Sizing::FILL)
+                                .pointer_events_none()
+                                .paint(|p| {
+                                    let height = p.size().1;
+                                    if let Some((words, bg)) = words {
+                                        for r in words {
+                                            p.rounded(
+                                                cpui::Rect::new(
+                                                    r.start,
+                                                    0.,
+                                                    r.end - r.start,
+                                                    height,
+                                                ),
+                                                3.5,
+                                                bg,
+                                            );
+                                        }
+                                    }
+                                    if let Some((r, above, below)) = selection {
+                                        paint_selection(p, r, above, below);
+                                    }
+                                });
+                            ui.row()
+                                .fill()
+                                .items_center()
+                                .children(|ui| draw(ui, part, selected));
+                        });
+                    });
             });
         let rect = r.rect();
         if r.hovered() {
@@ -124,6 +207,9 @@ impl<'v> TextSelection<'v> {
                     TextDirection::Ltr,
                     x - rect.x + self.view.layout.offset(self.view.x, column),
                 );
+            // A press in the other pane can follow a cell from the previous selection.
+            self.cell = None;
+            self.started = true;
             self.span = Some(Span {
                 column,
                 anchor: (row, at),
@@ -155,19 +241,41 @@ impl<'v> TextSelection<'v> {
         }
     }
 
-    pub fn line(&mut self, ui: &mut Ui<'_>, row: usize, text: &str) {
-        self.cell(ui, row, 0, text, |ui, part, selected| {
-            plain(ui, text, part, selected);
+    pub fn line<'a>(
+        &mut self,
+        ui: &mut Ui<'_>,
+        row: usize,
+        column: usize,
+        line: impl Fn(usize, usize) -> Option<&'a str> + Copy,
+    ) {
+        let text = line(self.view.layout.line(row), column).unwrap_or_default();
+        self.cell(ui, row, column, line, None, |ui, part, _| {
+            ui.text(&text[part]).mono().w_fill();
         });
     }
 
+    /// Returns whether the user is dragging or interacting with the copy menu.
     pub fn finish<'a>(
         &mut self,
         ui: &mut Ui<'_>,
         list: &Response,
         line: impl Fn(usize, usize) -> Option<&'a str>,
-    ) {
+    ) -> bool {
         let count = self.view.layout.len();
+        // A primary press on the menu belongs to the menu, not a new selection.
+        let menu = self
+            .span
+            .filter(|s| s.anchor != s.end && !s.dragging)
+            .and_then(|_| {
+                ui.context_menu(list).children(|ui| {
+                    ui.menu_item(cpui::t!("preview-copy"))
+                        .shortcut(cpui::Shortcut::command('c'))
+                        .clicked()
+                })
+            });
+        if ui.input().pressed && menu.is_none() && !self.started {
+            self.span = None;
+        }
         if let Some(s) = &mut self.span {
             if s.dragging
                 && let Some((n, rect)) = self.cell
@@ -210,7 +318,7 @@ impl<'v> TextSelection<'v> {
             if !ui.input().down {
                 s.dragging = false;
             }
-            if s.anchor != s.end && ui.key_pressed(Key::Copy) {
+            if s.anchor != s.end && (menu == Some(true) || ui.key_pressed(Key::Copy)) {
                 let mut result = String::new();
                 let mut newline = false;
                 for row in s.anchor.0.min(s.end.0)..=s.anchor.0.max(s.end.0) {
@@ -236,19 +344,61 @@ impl<'v> TextSelection<'v> {
             || None::<Span>,
             |slot| *slot = self.span,
         );
+        menu.is_some() || self.span.is_some_and(|s| s.dragging)
     }
 }
 
-pub(crate) fn plain(ui: &mut Ui<'_>, text: &str, part: Range<usize>, selected: Range<usize>) {
-    if selected.is_empty() {
-        ui.text(&text[part]).mono().w_fill();
-    } else {
-        let bg = ui.theme().selection;
-        ui.rich_text::<()>(|runs| {
-            runs.text(&text[part.start..selected.start]).mono();
-            runs.text(&text[selected.clone()]).mono().bg(bg);
-            runs.text(&text[selected.end..part.end]).mono();
-        })
-        .w_fill();
+pub(crate) fn selection_color(dark: bool) -> cpui::Color {
+    cpui::Color::hex(if dark { 0x075e91 } else { 0xcce4ff })
+}
+
+fn paint_selection(
+    p: &mut cpui::Painter<'_>,
+    r: Range<f32>,
+    above: Option<Range<f32>>,
+    below: Option<Range<f32>>,
+) {
+    let h = p.size().1;
+    let fill = selection_color(p.theme().is_dark());
+    let touches = |s: &Range<f32>| r.start.max(s.start) < r.end.min(s.end);
+    let top = above.filter(touches);
+    let bottom = below.filter(touches);
+    let corners = |side: &Option<Range<f32>>| {
+        let left = side
+            .as_ref()
+            .map_or(4., |s| (s.start - r.start).clamp(0., 4.));
+        let right = side.as_ref().map_or(4., |s| (r.end - s.end).clamp(0., 4.));
+        [left, right]
+    };
+    let [tl, tr] = corners(&top);
+    let [bl, br] = corners(&bottom);
+    p.rounded(
+        cpui::Rect::new(r.start, 0., r.end - r.start, h),
+        [tl, tr, br, bl],
+        fill,
+    );
+    for (neighbor, y, dy) in [(top, 0., 1.), (bottom, h, -1.)] {
+        let Some(other) = neighbor else { continue };
+        // A rounded path is antialiased even along its straight edges. Cover
+        // the shared segment with a solid rectangle, clipped to the text cell.
+        let start = r.start.max(other.start);
+        let end = r.end.min(other.end);
+        p.rect(cpui::Rect::new(start, y - 1., end - start, 2.), fill);
+        // Join the wider row with a concave arc in the same solid fill.
+        for (x, dx, space) in [
+            (r.start, -1., r.start - other.start),
+            (r.end, 1., other.end - r.end),
+        ] {
+            let radius = (space * 0.5).min(4.);
+            if radius <= 0. {
+                continue;
+            }
+            let mut path = cpui::Path::new();
+            path.move_to(x, y + radius * dy)
+                .quad_to(x, y, x + radius * dx, y)
+                .line_to(x, y)
+                .close();
+            p.fill_path(&path, cpui::FillRule::NonZero, fill);
+        }
     }
 }

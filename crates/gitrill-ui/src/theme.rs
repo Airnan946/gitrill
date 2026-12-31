@@ -200,7 +200,7 @@ fn final_text_contrast() {
                 for background in [
                     bg,
                     bg.mix(t.accent, 0.09),
-                    bg.mix(t.selection, t.selection.a),
+                    crate::text_selection::selection_color(d),
                 ] {
                     check(fg, background);
                 }

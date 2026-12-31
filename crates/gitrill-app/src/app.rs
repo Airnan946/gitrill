@@ -659,6 +659,7 @@ fn prepare_file_diff(
         _ => (None, Vec::new()),
     };
     Ok(PreparedDiff {
+        folds: Default::default(),
         diff,
         image,
         model,
@@ -973,6 +974,7 @@ impl GitRillApp {
                     Ok((prepared, preview)) => {
                         repo.working.diff = Some(preview);
                         repo.working.image = prepared.image;
+                        repo.working.diff_folds = Default::default();
                         repo.working.diff_model = prepared.model;
                         repo.working.diff_blocks = prepared.blocks;
                         repo.working.diff_cancelled = false;
@@ -1396,6 +1398,20 @@ fn image_mode_buttons(ui: &mut Ui<'_>, mode: &mut ImageDiffMode) {
             group.item(ImageDiffMode::Overlay, t!("diff-image-overlay"));
             group.item(ImageDiffMode::Difference, t!("diff-image-difference"));
         });
+}
+
+fn context_button(ui: &mut Ui<'_>, model: &diff::Diff, folds: &mut diff::FoldState) {
+    if !model.has_hidden_context() {
+        return;
+    }
+    let (label, icon) = if folds.is_full() {
+        ("diff-collapse", I::CollapseAll)
+    } else {
+        ("diff-expand", I::ExpandAll)
+    };
+    if tool_button(ui, label, icon, false, false) {
+        folds.toggle_all();
+    }
 }
 
 pub(crate) fn wrap_button(ui: &mut Ui<'_>, wrap: &mut bool) {

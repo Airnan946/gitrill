@@ -496,9 +496,7 @@ impl FileBrowser {
                                 .truncate()
                                 .w_fill()
                                 .tooltip(&path);
-                            if request.is_text() {
-                                wrap_button(ui, wrap);
-                            }
+                            request.text_controls(ui, wrap);
                             if tool_button(
                                 ui,
                                 if *single {

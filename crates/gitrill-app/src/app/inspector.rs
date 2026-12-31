@@ -147,8 +147,13 @@ pub(super) struct OpenFile {
     pub preview: Preview,
 }
 impl OpenFile {
-    pub fn is_text(&self) -> bool {
-        matches!(&*self.preview.borrow(),Read::Ready(d) if d.model.is_some())
+    pub fn text_controls(&self, ui: &mut Ui<'_>, wrap: &mut bool) {
+        if let Read::Ready(d) = &mut *self.preview.borrow_mut()
+            && let Some(model) = &d.model
+        {
+            context_button(ui, model, &mut d.folds);
+            wrap_button(ui, wrap);
+        }
     }
     pub fn ensure(&self, info: &gitrill_git::RepoInfo, waker: &Waker, defaults: GitDefaults) {
         let mut read = self.preview.borrow_mut();
@@ -398,9 +403,7 @@ impl Inspector {
                             .bg(theme.background)
                             .children(|ui| {
                                 ui.text(&file.path).font_semibold().truncate().w_fill();
-                                if open.is_text() {
-                                    wrap_button(ui, wrap);
-                                }
+                                open.text_controls(ui, wrap);
                                 if !tree
                                     && tool_button(
                                         ui,
@@ -443,6 +446,7 @@ pub(super) fn preview(ui: &mut Ui<'_>, prepared: &mut PreparedDiff, split: bool,
             model,
             &mut BTreeSet::new(),
             diff::Options {
+                folds: Some(&mut prepared.folds),
                 single: !split,
                 wrap,
                 ..Default::default()

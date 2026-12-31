@@ -339,6 +339,7 @@ pub struct WorkingState {
     pub diff_error: Option<String>,
     pub diff: Option<std::sync::Arc<gitrill_git::WorkingPreview>>,
     pub image: Option<ImagePair>,
+    pub diff_folds: gitrill_model::diff::FoldState,
     pub diff_model: Option<std::sync::Arc<Diff>>,
     pub diff_blocks: Vec<Vec<usize>>,
     pub diff_cancel: Option<CancelToken>,
@@ -385,6 +386,7 @@ impl Drop for WorkingState {
 
 #[derive(Debug)]
 pub struct PreparedDiff {
+    pub folds: gitrill_model::diff::FoldState,
     pub diff: std::sync::Arc<FileDiff>,
     pub image: Option<ImagePair>,
     pub model: Option<std::sync::Arc<Diff>>,

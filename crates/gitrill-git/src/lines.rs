@@ -17,6 +17,13 @@ pub enum LineAction {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+enum LinePolicy {
+    Raw,
+    NormalizedLf,
+    Blocked,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct WorkingPreview {
     root: PathBuf,
     change: Change,
@@ -25,7 +32,7 @@ pub struct WorkingPreview {
     mode: String,
     disk_mode: Option<String>,
     head: Option<String>,
-    editable: bool,
+    policy: LinePolicy,
     diff: Arc<FileDiff>,
 }
 
@@ -34,7 +41,7 @@ impl WorkingPreview {
         &self.diff
     }
     pub fn line_editable(&self) -> bool {
-        self.editable
+        self.policy != LinePolicy::Blocked
     }
 }
 
@@ -43,7 +50,12 @@ fn stale() -> GitError {
 }
 
 impl Git {
-    fn converts_content(&self, repo: &RepoInfo, path: &str) -> Result<bool, GitError> {
+    fn line_policy(
+        &self,
+        repo: &RepoInfo,
+        path: &str,
+        diff: &FileDiff,
+    ) -> Result<LinePolicy, GitError> {
         let attrs = self
             .command(&repo.root)
             .args([
@@ -61,25 +73,46 @@ impl Git {
             .run()?
             .into_success()?;
         let fields = attrs.split_terminator('\0').collect::<Vec<_>>();
-        if fields.len() != 18
-            || fields
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .any(|v| v[0] != path || !matches!(v[2], "unspecified" | "unset"))
-        {
-            return Ok(true);
+        let mut normalize = false;
+        if fields.len() != 18 {
+            return Ok(LinePolicy::Blocked);
+        }
+        for [actual, attribute, value] in fields.as_chunks::<3>().0 {
+            if *actual != path {
+                return Ok(LinePolicy::Blocked);
+            }
+            match (*attribute, *value) {
+                (_, "unspecified" | "unset") => {}
+                ("text", "set" | "auto") | ("eol", "lf") => normalize = true,
+                _ => return Ok(LinePolicy::Blocked),
+            }
+        }
+        // The writer bypasses filters. Only splice lines already in canonical
+        // form on BOTH sides, including an optional unterminated final line.
+        let normalized = || {
+            if diff
+                .text()
+                .is_some_and(|(a, b)| !a.contains('\r') && !b.contains('\r'))
+            {
+                LinePolicy::NormalizedLf
+            } else {
+                LinePolicy::Blocked
+            }
+        };
+        if normalize {
+            return Ok(normalized());
         }
         let auto = self
             .command(&repo.root)
             .args(["config", "--get", "core.autocrlf"])
             .run()?;
         match auto.code {
-            Some(1) => Ok(false),
-            Some(0) => Ok(!matches!(
-                auto.stdout.trim().to_ascii_lowercase().as_str(),
-                "false" | "no" | "0" | "off"
-            )),
+            Some(1) => Ok(LinePolicy::Raw),
+            Some(0) => Ok(match auto.stdout.trim().to_ascii_lowercase().as_str() {
+                "false" | "no" | "0" | "off" => LinePolicy::Raw,
+                "true" | "yes" | "1" | "on" | "input" => normalized(),
+                _ => LinePolicy::Blocked,
+            }),
             _ => Err(stale()),
         }
     }
@@ -141,10 +174,12 @@ impl Git {
             meta.split(' ').next().unwrap_or_default().to_owned()
         };
         editable &= matches!(mode.as_str(), "100644" | "100755");
-        if editable {
-            editable = !self.converts_content(repo, path)?;
-        }
-        let disk_mode = if !staged && editable {
+        let policy = if editable {
+            self.line_policy(repo, path, &diff)?
+        } else {
+            LinePolicy::Blocked
+        };
+        let disk_mode = if !staged && policy != LinePolicy::Blocked {
             Some(worktree_file_mode(&worktree_path(repo, path)?))
         } else {
             None
@@ -157,7 +192,7 @@ impl Git {
             index,
             mode,
             head,
-            editable,
+            policy,
             diff: Arc::new(diff),
         })
     }
@@ -172,7 +207,7 @@ impl Git {
         if rows.is_empty() {
             return Ok(());
         }
-        if !preview.editable
+        if !preview.line_editable()
             || preview.root != repo.root
             || preview.staged != (action == LineAction::Unstage)
         {

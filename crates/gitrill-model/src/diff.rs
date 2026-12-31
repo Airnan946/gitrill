@@ -136,9 +136,146 @@ pub struct Diff {
     /// Mapping from unified display row index to `(diff row index, old side)`.
     unified: Vec<(usize, bool)>,
     markers: Vec<(usize, usize, DiffRowKind)>,
+    gaps: Vec<Gap>,
+}
+
+/// Each run of hidden context occupies one separator in either layout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Gap {
+    start: [usize; 2],
+    hidden: usize,
+    skipped_before: usize,
+}
+
+impl Gap {
+    fn skipped_after(&self) -> usize {
+        self.skipped_before + self.hidden - 1
+    }
+}
+
+/// Per-preview folding. Share the model's index until the first local expansion.
+#[derive(Debug, Default)]
+pub struct FoldState {
+    remaining: Option<Vec<Gap>>,
+    revision: usize,
+}
+
+impl FoldState {
+    pub fn rows<'a>(&'a self, diff: &'a Diff, single: bool) -> DisplayRows<'a> {
+        let mut rows = diff.display_rows(single, false);
+        if let Some(gaps) = &self.remaining {
+            rows.gaps = gaps;
+        }
+        rows
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.remaining.as_ref().is_some_and(Vec::is_empty)
+    }
+
+    pub fn toggle_all(&mut self) {
+        self.remaining = (!self.is_full()).then(Vec::new);
+        self.revision += 1;
+    }
+
+    pub fn revision(&self) -> usize {
+        self.revision
+    }
+
+    pub fn expand(&mut self, diff: &Diff, single: bool, separator: usize) {
+        let gaps = self.remaining.get_or_insert_with(|| diff.gaps.clone());
+        let mode = usize::from(single);
+        let Ok(i) = gaps.binary_search_by_key(&separator, |g| g.start[mode] - g.skipped_before)
+        else {
+            return;
+        };
+        let restored = gaps.remove(i).hidden - 1;
+        for gap in &mut gaps[i..] {
+            gap.skipped_before -= restored;
+        }
+        self.revision += 1;
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct DisplayRows<'a> {
+    gaps: &'a [Gap],
+    mode: usize,
+    total: usize,
+}
+
+impl DisplayRows<'_> {
+    pub fn count(self) -> usize {
+        self.total - self.gaps.last().map_or(0, Gap::skipped_after)
+    }
+
+    /// Full display row, or the number of hidden lines for a separator.
+    pub fn source(self, visible: usize) -> Result<usize, usize> {
+        let i = self
+            .gaps
+            .partition_point(|g| g.start[self.mode] - g.skipped_before <= visible);
+        if i == 0 {
+            return Ok(visible);
+        }
+        let g = &self.gaps[i - 1];
+        if visible + g.skipped_before == g.start[self.mode] {
+            Err(g.hidden)
+        } else {
+            Ok(visible + g.skipped_after())
+        }
+    }
+
+    pub fn visible(self, source: usize) -> Option<usize> {
+        let i = self.gaps.partition_point(|g| g.start[self.mode] <= source);
+        if i == 0 {
+            return Some(source);
+        }
+        let g = &self.gaps[i - 1];
+        (source >= g.start[self.mode] + g.hidden).then(|| source - g.skipped_after())
+    }
 }
 
 impl Diff {
+    pub fn has_hidden_context(&self) -> bool {
+        !self.gaps.is_empty()
+    }
+
+    pub fn display_rows(&self, single: bool, expanded: bool) -> DisplayRows<'_> {
+        DisplayRows {
+            gaps: if expanded { &[] } else { &self.gaps },
+            mode: usize::from(single),
+            total: if single {
+                self.unified_len()
+            } else {
+                self.rows.len()
+            },
+        }
+    }
+
+    fn index_context(&mut self) {
+        const CONTEXT: usize = 3;
+        if self.markers.is_empty() {
+            return;
+        }
+        let mut start = 0;
+        let mut skipped = 0;
+        let mut gap = |end: usize, extra: usize, start: usize| {
+            if start < end {
+                self.gaps.push(Gap {
+                    start: [start, start + extra],
+                    hidden: end - start,
+                    skipped_before: skipped,
+                });
+                skipped += end - start - 1;
+            }
+        };
+        for &(row, unified, _) in &self.markers {
+            gap(row.saturating_sub(CONTEXT), unified - row, start);
+            start = row + 1 + CONTEXT;
+        }
+        gap(self.rows.len(), self.unified.len() - self.rows.len(), start);
+    }
+
     /// Split and unified row positions for changed lines only.
     pub fn markers(&self) -> &[(usize, usize, DiffRowKind)] {
         &self.markers
@@ -337,6 +474,7 @@ pub fn build_line_diff(old: &str, new: &str) -> Diff {
             result.markers.push((row, display, kind));
         }
     }
+    result.index_context();
     result
 }
 
@@ -842,5 +980,61 @@ mod tests {
         for row in rows {
             assert_ne!(diff.rows[row].kind, DiffRowKind::Context);
         }
+    }
+}
+
+#[test]
+fn context_rows_keep_three_lines_and_round_trip_both_layouts() {
+    let old: String = (0..36).map(|i| format!("row {i}\n")).collect();
+    let new = old
+        .replace("row 7\n", "seven\n")
+        .replace("row 14\n", "fourteen\n")
+        .replace("row 28\n", "twenty-eight\n");
+    let diff = build_line_diff(&old, &new);
+    assert!(!build_line_diff(&old, &old).has_hidden_context());
+    assert!(!build_line_diff("", &old).has_hidden_context());
+    for single in [false, true] {
+        let compact = diff.display_rows(single, false);
+        let full = diff.display_rows(single, true);
+        let mut gaps = Vec::new();
+        let mut next = 0;
+        for n in 0..compact.count() {
+            match compact.source(n) {
+                Ok(source) => {
+                    assert_eq!(next, source);
+                    assert_eq!(compact.visible(source), Some(n));
+                    next += 1;
+                }
+                Err(count) => {
+                    gaps.push(count);
+                    for i in next..next + count {
+                        assert_eq!(compact.visible(i), None);
+                        assert_eq!(full.source(i), Ok(i));
+                    }
+                    next += count;
+                }
+            }
+        }
+        assert_eq!(gaps, [4, 7, 4]);
+        let mut folds = FoldState::default();
+        let middle = (0..compact.count())
+            .find(|&i| compact.source(i) == Err(7))
+            .unwrap();
+        folds.expand(&diff, single, middle);
+        for mode in [true, false] {
+            let partial = folds.rows(&diff, mode);
+            assert_eq!(partial.count(), diff.display_rows(mode, false).count() + 6);
+            assert_eq!(partial.source(0), Err(4));
+            assert_eq!(partial.source(partial.count() - 1), Err(4));
+            for n in 1..partial.count() - 1 {
+                assert_eq!(partial.visible(partial.source(n).unwrap()), Some(n));
+            }
+        }
+        folds.toggle_all();
+        assert_eq!(folds.rows(&diff, single).count(), full.count());
+        folds.toggle_all();
+        assert_eq!(folds.rows(&diff, single).count(), compact.count());
+        assert_eq!(next, full.count());
+        assert_eq!(compact.count(), 24 + 3 * usize::from(single));
     }
 }

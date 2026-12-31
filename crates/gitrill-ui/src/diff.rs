@@ -6,8 +6,8 @@ use std::ops::Range;
 use cpui::{Align, Color, Rect, Response, Sizing, Ui};
 
 pub use gitrill_model::diff::{
-    Diff, DiffRow, DiffRowKind, SyntaxKind, SyntaxSpan, apply_selected_forward, build_diff,
-    change_blocks, change_rows, revert_selected, word_ranges,
+    Diff, DiffRow, DiffRowKind, FoldState, SyntaxKind, SyntaxSpan, apply_selected_forward,
+    build_diff, change_blocks, change_rows, revert_selected, word_ranges,
 };
 
 use crate::text_selection::TextSelection;
@@ -112,6 +112,7 @@ pub fn show_selectable_highlighted(
 
 #[derive(Default)]
 pub struct Options<'a> {
+    pub folds: Option<&'a mut FoldState>,
     pub single: bool,
     pub wrap: bool,
     pub selectable: bool,
@@ -143,27 +144,36 @@ pub fn preview_with_hunks(
 ) -> (Response, Option<HoveredHunk>) {
     let mut hover = None;
     let Options {
+        folds,
         single,
         wrap,
         selectable,
         highlighted,
         jump,
     } = options;
-    let count = if single {
-        diff.unified_len()
+    let document = diff.rows.as_ptr() as usize;
+    let fold_key = ("diff-folds", document);
+    let local = folds.is_none();
+    let mut fallback = if local {
+        ui.local_mut(fold_key, FoldState::default, std::mem::take)
     } else {
-        diff.rows.len()
+        FoldState::default()
     };
+    let folds = folds.unwrap_or(&mut fallback);
+    let rows = folds.rows(diff, single);
+    let mut expand = None;
+    let count = rows.count();
     let columns = if single { 1 } else { 2 };
-    let source = |n, side| {
-        if single {
-            diff.unified_row(n).expect("unified row")
+    let source = |n, side| -> Result<_, usize> {
+        let full = rows.source(n)?;
+        Ok(if single {
+            diff.unified_row(full).expect("unified row")
         } else {
-            (n, side == 0)
-        }
+            (full, side == 0)
+        })
     };
     let text = |n, side| {
-        let (index, old) = source(n, side);
+        let (index, old) = source(n, side).ok()?;
         let row = &diff.rows[index];
         if old {
             row.old_text.as_deref()
@@ -173,10 +183,13 @@ pub fn preview_with_hunks(
     };
     let theme = ui.theme();
     let palette = diff_palette(theme.is_dark());
-    let map = diff.rows.len() > 20;
+    let map = count > 20;
     let mut toggled = None;
     let response = ui.column().fill().gap(0).children(|ui| {
-        let id = (diff.rows.as_ptr() as usize, columns);
+        let id = (document, columns + folds.revision() * 4);
+        let hover_key = ("hover-hunk", id);
+        let previous_hover = ui.local(hover_key, || None::<usize>);
+        let pointed = previous_hover.and_then(|i| blocks.get(i));
         let available =
             ui.available_width() - if map { 14. } else { 0. } - if selectable { 25. } else { 0. };
         // 2x6 padding, 36 line number, 10 sign, 2x6 gaps and scrollbar clearance.
@@ -184,141 +197,202 @@ pub fn preview_with_hunks(
         let view = crate::code::View::new(ui, id, count, columns, width, wrap, text);
         let mut selection = TextSelection::begin(ui, id.0, id.1, &view);
         let layout = &view.layout;
-        let list = ui.row().fill().gap(0).children(|ui| {
-            let list = ui
-                .list(layout.len())
-                .row_height(ROW_HEIGHT)
-                .fill()
-                .row_key(|row| row)
-                .show(|ui, visual| {
-                    let n = layout.line(visual);
-                    let first = visual == layout.first(n);
-                    let index = source(n, 0).0;
-                    let row = &diff.rows[index];
-                    ui.row().fill().gap(1).children(|ui| {
-                        if selectable {
-                            if first && row.kind != DiffRowKind::Context {
-                                let toggle = if selected.contains(&index) {
-                                    ui.button("✓")
-                                        .aria_label(cpui::t!("diff-unselect-line"))
-                                        .primary()
-                                        .small()
-                                        .w(24)
-                                } else {
-                                    ui.button("□")
-                                        .aria_label(cpui::t!("diff-select-line"))
-                                        .ghost()
-                                        .small()
-                                        .w(24)
-                                };
-                                if toggle.clicked() {
-                                    toggled = Some(index);
+        // A collapsed list's old extent cannot be used to reveal a newly expanded row.
+        let list = ui.key((document, columns, folds.is_full()), |ui| {
+            ui.row().fill().gap(0).children(|ui| {
+                let list =
+                    ui.list(layout.len())
+                        .row_height(ROW_HEIGHT)
+                        .fill()
+                        .row_key(|row| row)
+                        .show(|ui, visual| {
+                            let n = layout.line(visual);
+                            let first = visual == layout.first(n);
+                            let index = match source(n, 0) {
+                                Ok((index, _)) => index,
+                                Err(hidden) => {
+                                    let label = cpui::t!("diff-hidden", count = hidden).to_string();
+                                    let font = cpui::Font::ui(theme.font_size_sm);
+                                    let metrics = ui.font_system().metrics(font);
+                                    let open = ui
+                                        .canvas(Sizing::FILL, ROW_HEIGHT)
+                                        .aria_role(cpui::accesskit::Role::Button)
+                                        .aria_label(&label)
+                                        .keys(&[cpui::Key::Enter, cpui::Key::Space])
+                                        .paint(|p| {
+                                            let (w, h) = p.size();
+                                            let hot = p.response().hovered()
+                                                || p.response().focus_ring() > 0.;
+                                            let bg = if hot {
+                                                theme.muted.mix(theme.accent, 0.13)
+                                            } else {
+                                                theme.muted
+                                            };
+                                            let ink = if hot {
+                                                theme.foreground
+                                            } else {
+                                                theme.muted_foreground
+                                            };
+                                            p.rect(Rect::new(0., 0., w, h), bg);
+                                            p.icon(
+                                                cpui::IconName::ChevronRight,
+                                                Rect::new(12., (h - 14.) / 2., 14., 14.),
+                                                ink,
+                                            );
+                                            p.text(
+                                                font,
+                                                (34., (h - metrics.ascent - metrics.descent) * 0.5),
+                                                &label,
+                                                ink,
+                                            );
+                                        });
+                                    if open.hovered() {
+                                        ui.set_cursor(cpui::CursorIcon::Pointer);
+                                    }
+                                    if open.clicked()
+                                        || ui.key_pressed_on(&open, cpui::Key::Space)
+                                        || ui.key_pressed_on(&open, cpui::Key::Enter)
+                                    {
+                                        expand = Some(n);
+                                    }
+                                    return;
                                 }
-                            } else {
-                                ui.row().w(24).children(|_| {});
-                            }
-                        }
-                        for column in 0..columns {
-                            let old = source(n, column).1;
-                            let (line, syntax, highlights, word) = if old {
-                                (
-                                    row.old_line,
-                                    &row.old_syntax,
-                                    &row.old_highlight,
-                                    palette.deleted_word,
-                                )
-                            } else {
-                                (
-                                    row.new_line,
-                                    &row.new_syntax,
-                                    &row.new_highlight,
-                                    palette.added_word,
-                                )
                             };
-                            let value = text(n, column);
-                            let (sign, color, mut bg) = if value.is_none() {
-                                (
-                                    "",
-                                    theme.muted_foreground,
-                                    theme.background.mix(palette.gutter, 0.35),
-                                )
-                            } else if row.kind == DiffRowKind::Context {
-                                (
-                                    "",
-                                    theme.muted_foreground,
-                                    if single {
-                                        theme.surface
+                            let row = &diff.rows[index];
+                            ui.row().fill().gap(1).children(|ui| {
+                                if selectable {
+                                    if first && row.kind != DiffRowKind::Context {
+                                        let toggle = if selected.contains(&index) {
+                                            ui.button("✓")
+                                                .aria_label(cpui::t!("diff-unselect-line"))
+                                                .primary()
+                                                .small()
+                                                .w(24)
+                                        } else {
+                                            ui.button("□")
+                                                .aria_label(cpui::t!("diff-select-line"))
+                                                .ghost()
+                                                .small()
+                                                .w(24)
+                                        };
+                                        if toggle.clicked() {
+                                            toggled = Some(index);
+                                        }
                                     } else {
-                                        theme.background
-                                    },
-                                )
-                            } else if old {
-                                ("-", theme.danger, palette.deleted_bg)
-                            } else {
-                                ("+", theme.success, palette.added_bg)
-                            };
-                            if highlighted.is_some_and(|rows| rows.contains(&index)) {
-                                bg = bg.mix(theme.accent, 0.09);
-                            }
-                            let color = crate::theme::readable(color, bg);
-                            ui.row()
-                                .fill()
-                                .items_center()
-                                .gap(6)
-                                .px(6)
-                                .bg(bg)
-                                .children(|ui| {
-                                    let raw = if old { &row.old_text } else { &row.new_text };
-                                    let missing_ending = first
-                                        && raw
-                                            .as_ref()
-                                            .is_some_and(|line| line.ending().is_empty());
-                                    if let Some(number) = line.filter(|_| first) {
-                                        ui.text(number)
-                                            .mono()
-                                            .text_sm()
-                                            .text_color(crate::theme::readable(
-                                                theme.muted_foreground,
-                                                bg,
-                                            ))
-                                            .w(if missing_ending { 30 } else { 36 })
-                                            .text_align(Align::End);
-                                    } else {
-                                        ui.text("").w(36);
+                                        ui.row().w(24).children(|_| {});
                                     }
-                                    if missing_ending {
-                                        ui.text(format_args!("{sign}\\"))
-                                            .mono()
-                                            .text_sm()
-                                            .text_color(color)
-                                            .w(16)
-                                            .tooltip(cpui::t!("diff-no-newline"));
+                                }
+                                for column in 0..columns {
+                                    let old = source(n, column).expect("visible source row").1;
+                                    let (line, syntax, highlights, word) = if old {
+                                        (
+                                            row.old_line,
+                                            &row.old_syntax,
+                                            &row.old_highlight,
+                                            palette.deleted_word,
+                                        )
                                     } else {
-                                        ui.text(if first { sign } else { "" })
-                                            .mono()
-                                            .text_color(color)
-                                            .w(10);
+                                        (
+                                            row.new_line,
+                                            &row.new_syntax,
+                                            &row.new_highlight,
+                                            palette.added_word,
+                                        )
+                                    };
+                                    let value = text(n, column);
+                                    let (sign, color, mut bg) = if value.is_none() {
+                                        (
+                                            "",
+                                            theme.muted_foreground,
+                                            theme.background.mix(palette.gutter, 0.35),
+                                        )
+                                    } else if row.kind == DiffRowKind::Context {
+                                        (
+                                            "",
+                                            theme.muted_foreground,
+                                            if single {
+                                                theme.surface
+                                            } else {
+                                                theme.background
+                                            },
+                                        )
+                                    } else if old {
+                                        ("-", theme.danger, palette.deleted_bg)
+                                    } else {
+                                        ("+", theme.success, palette.added_bg)
+                                    };
+                                    if highlighted.is_some_and(|rows| rows.contains(&index)) {
+                                        bg = bg.mix(theme.accent, 0.09);
                                     }
-                                    let value = value.unwrap_or("");
-                                    selection.cell(ui, visual, column, value, |ui, part, range| {
-                                        code_text(
-                                            ui,
-                                            value,
-                                            part,
-                                            syntax,
-                                            highlights,
-                                            (bg, word),
-                                            range,
-                                        );
-                                    });
-                                });
-                        }
-                    });
-                });
-            if map {
-                show_minimap(ui, diff, &list, single, layout);
-            }
-            list
+                                    if pointed
+                                        .is_some_and(|block| block.binary_search(&index).is_ok())
+                                    {
+                                        bg = bg.mix(theme.accent, 0.18);
+                                    }
+                                    let color = crate::theme::readable(color, bg);
+                                    ui.row().fill().items_center().gap(6).px(6).bg(bg).children(
+                                        |ui| {
+                                            let raw =
+                                                if old { &row.old_text } else { &row.new_text };
+                                            let missing_ending = first
+                                                && raw
+                                                    .as_ref()
+                                                    .is_some_and(|line| line.ending().is_empty());
+                                            if let Some(number) = line.filter(|_| first) {
+                                                ui.text(number)
+                                                    .mono()
+                                                    .text_sm()
+                                                    .text_color(crate::theme::readable(
+                                                        theme.muted_foreground,
+                                                        bg,
+                                                    ))
+                                                    .w(if missing_ending { 30 } else { 36 })
+                                                    .text_align(Align::End);
+                                            } else {
+                                                ui.text("").w(36);
+                                            }
+                                            if missing_ending {
+                                                ui.text(format_args!("{sign}\\"))
+                                                    .mono()
+                                                    .text_sm()
+                                                    .text_color(color)
+                                                    .w(16)
+                                                    .tooltip(cpui::t!("diff-no-newline"));
+                                            } else {
+                                                ui.text(if first { sign } else { "" })
+                                                    .mono()
+                                                    .text_color(color)
+                                                    .w(10);
+                                            }
+                                            let value = value.unwrap_or("");
+                                            selection.cell(
+                                                ui,
+                                                visual,
+                                                column,
+                                                text,
+                                                Some((highlights, word)),
+                                                |ui, part, range| {
+                                                    code_text(
+                                                        ui,
+                                                        value,
+                                                        part,
+                                                        syntax,
+                                                        highlights,
+                                                        (bg, word),
+                                                        range,
+                                                    );
+                                                },
+                                            );
+                                        },
+                                    );
+                                }
+                            });
+                        });
+                if map {
+                    show_minimap(ui, diff, &list, single, rows, layout);
+                }
+                list
+            })
         });
         if !blocks.is_empty()
             && let Some((x, y)) = ui.input().pointer
@@ -327,25 +401,43 @@ pub fn preview_with_hunks(
             if x >= rect.x && x < rect.x + rect.w - 8. && y >= rect.y && y < rect.y + rect.h {
                 let (top, offset) = ui.top_row(&list);
                 let visual = top + ((y - rect.y + offset) / ROW_HEIGHT).floor() as usize;
-                if visual < layout.len() {
-                    let row = source(layout.line(visual), 0).0;
-                    if let Some(index) = block_at(blocks, row)
-                        && let Some(line) = block_start(diff, blocks[index][0], single)
-                    {
-                        let dy =
-                            layout.first(line).saturating_sub(top) as f32 * ROW_HEIGHT - offset;
-                        let anchor = Rect::new(rect.x, rect.y + dy.max(0.), rect.w, ROW_HEIGHT);
-                        if dy + ROW_HEIGHT <= rect.h {
-                            hover = Some(HoveredHunk { index, anchor });
-                        }
+                if visual < layout.len()
+                    && let Ok((row, _)) = source(layout.line(visual), 0)
+                    && let Some(index) = block_at(blocks, row)
+                    && let Some(line) = block_start(diff, blocks[index][0], single)
+                        .and_then(|line| rows.visible(line))
+                {
+                    let dy = layout.first(line).saturating_sub(top) as f32 * ROW_HEIGHT - offset;
+                    let anchor = Rect::new(rect.x, rect.y + dy.max(0.), rect.w, ROW_HEIGHT);
+                    if dy + ROW_HEIGHT <= rect.h {
+                        hover = Some(HoveredHunk { index, anchor });
                     }
                 }
             }
         }
-        selection.finish(ui, &list, text);
-        view.finish(ui, &list, jump.filter(|&r| r < count));
+        let current_hover = hover.as_ref().map(|h| h.index);
+        if previous_hover != current_hover {
+            ui.local_mut(hover_key, || None::<usize>, |s| *s = current_hover);
+            ui.request_repaint();
+        }
+        if selection.finish(ui, &list, text) {
+            // Keep the range tint but never overlay text or the copy command.
+            hover = None;
+        }
+        view.finish(
+            ui,
+            &list,
+            jump.and_then(|r| rows.visible(r)).filter(|&r| r < count),
+        );
         list
     });
+    if let Some(n) = expand {
+        folds.expand(diff, single, n);
+        ui.request_repaint();
+    }
+    if local {
+        ui.local_mut(fold_key, FoldState::default, |s| *s = fallback);
+    }
     if let Some(index) = toggled
         && !selected.remove(&index)
     {
@@ -373,6 +465,7 @@ fn show_minimap(
     diff: &Diff,
     list: &Response,
     unified: bool,
+    rows: gitrill_model::diff::DisplayRows<'_>,
     layout: &crate::code::Layout,
 ) {
     let total = layout.len();
@@ -400,7 +493,9 @@ fn show_minimap(
             );
             let mut last = None;
             for &(index, display, kind) in diff.markers() {
-                let start = if unified { display } else { index };
+                let Some(start) = rows.visible(if unified { display } else { index }) else {
+                    continue;
+                };
                 let y = (layout.first(start) as f32 * scale).floor();
                 if last == Some(y) {
                     continue;
@@ -464,7 +559,7 @@ fn code_text(
         boundaries.extend([selected.start, selected.end]);
     }
     let theme = ui.theme();
-    let selection_bg = line_bg.mix(theme.selection, theme.selection.a).alpha(1.);
+    let selection_bg = crate::text_selection::selection_color(dark);
     boundaries.push(part.start);
     boundaries.push(part.end);
     for span in syntax {
@@ -504,13 +599,9 @@ fn code_text(
             } else {
                 None
             };
-            let run = runs
-                .text(&text[start..end])
+            runs.text(&text[start..end])
                 .mono()
                 .text_color(crate::theme::readable(fg, fill.unwrap_or(line_bg)));
-            if let Some(bg) = fill {
-                run.bg(bg);
-            }
         }
     })
     .w_fill();

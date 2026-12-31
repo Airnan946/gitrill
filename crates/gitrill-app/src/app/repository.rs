@@ -213,6 +213,7 @@ impl GitRillApp {
             repo.working.collapsed_dirs = working.collapsed_dirs;
             repo.working.selected_rows = working.selected_rows;
             repo.working.hunk_index = working.hunk_index;
+            repo.working.diff_folds = working.folds;
             repo.working.pending_scroll_row = working.pending_scroll_row;
             repo.commit_message = working.commit_message;
             repo.working.tools = working.tools;

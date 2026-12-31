@@ -181,6 +181,9 @@ fn oversized_bitmap_stays_inside_the_preview() {
 
 #[test]
 fn diff_drag_copies_display_lines_without_gutters_or_other_column() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
     struct Preview(gitrill_ui::diff::Diff, bool);
     impl cpui::App for Preview {
         fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
@@ -198,6 +201,12 @@ fn diff_drag_copies_display_lines_without_gutters_or_other_column() {
     h.drag_at((64., 12.), (220., 84.));
     assert_eq!(
         h.shortcut(Shortcut::command('c')).clipboard.as_deref(),
+        Some("alpha\n旧行\n新行\nomega")
+    );
+    h.secondary_click_at((75., 36.));
+    h.settle();
+    assert_eq!(
+        h.click(Role::MenuItem, "Copy").clipboard.as_deref(),
         Some("alpha\n旧行\n新行\nomega")
     );
     let mut h = make(false);
@@ -398,4 +407,113 @@ fn unified_preview_reflows_at_the_same_line_and_jumps_by_source_row() {
     h.resize(620, 300);
     h.settle();
     assert_eq!(copy_at(&mut h, (64., 17.), (188., 17.)), before);
+}
+
+#[test]
+fn folded_diff_preserves_context_navigation_and_hunk_target() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    let file = repo.join("example.txt");
+    let base = (1..=70).map(|i| format!("line {i}\n")).collect::<String>();
+    std::fs::write(&file, &base).unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Base"]);
+    let second = base.replace("line 52\n", "second\n");
+    std::fs::write(&file, second.replace("line 10\n", "first\n")).unwrap();
+    let mut h = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    h.resize(1280, 800);
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Base")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Expand entire file")
+        .is_some()));
+    h.settle();
+    let line = |h: &Harness<GitRillApp>, n| {
+        let name = format!("line {n}");
+        h.all(Role::Label).iter().any(|l| l.name() == Some(&name))
+    };
+    assert!(line(&h, 7) && line(&h, 13) && line(&h, 49) && line(&h, 55));
+    assert!(!line(&h, 6) && !line(&h, 14) && !line(&h, 48) && !line(&h, 56));
+    let gap = |n: usize| cpui::t!("diff-hidden", count = n).to_string();
+    h.click(Role::Button, &gap(35));
+    h.settle();
+    assert!(line(&h, 14) && !line(&h, 6));
+    assert!(h.find(Role::Button, &gap(6)).is_some());
+    assert!(h.find(Role::Button, &gap(35)).is_none());
+    h.click(Role::Button, "Split");
+    h.settle();
+    assert!(line(&h, 14) && !line(&h, 6));
+    h.click(Role::Button, "Unified");
+    h.click(Role::Button, "Expand entire file");
+    h.settle();
+    assert!(line(&h, 1) && line(&h, 14));
+    h.click(Role::Button, "Show changes with context");
+    h.click(Role::Button, "Hunk and line tools");
+    h.click(Role::Button, "Go to Line…");
+    h.click(Role::TextInput, "Line Number");
+    h.type_text("35");
+    h.click(Role::Button, "Go");
+    h.settle();
+    assert!(wait_until(&mut h, |h| line(h, 35)));
+    h.click(Role::Button, "Show changes with context");
+    h.click(Role::Button, "Hunk and line tools");
+    h.click(Role::Button, "Split");
+    h.settle();
+    h.hover(Role::Label, "second");
+    h.frame();
+    h.click(Role::Button, "Stage");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Label, "second")
+        .is_none()
+        && h.find(Role::Label, "first").is_some()));
+    assert_eq!(git_stdout(&repo, &["show", ":example.txt"]), second);
+}
+
+#[test]
+fn highlights_fill_the_row_and_join_across_lines() {
+    for theme in [gitrill_ui::dark(), gitrill_ui::light()] {
+        let mut h = Harness::with(
+            cpui_test::Setup::new()
+                .size(460, 160)
+                .scale(2.)
+                .theme(theme),
+            LongPreview {
+                model: gitrill_ui::diff::build_diff(
+                    "on: [push, pull_request, workflow_dispatch]\n",
+                    "on:\n  push:\n    branches: ['**']\n  pull_request:\n",
+                ),
+                wrap: false,
+                single: true,
+                jump: None,
+                top: 0,
+            },
+        );
+        h.settle();
+        h.drag_at((80., 60.), (198., 108.));
+        h.settle();
+        let image = h.snapshot();
+        let pixel = |x: usize, y: usize| image.pixels[y * image.width as usize + x];
+        // A word occupies both edges of a 24-point row at 2x. The overlapping
+        // part of two selected rows has no horizontal seam.
+        assert_ne!(pixel(300, 0), pixel(0, 0));
+        assert_eq!(pixel(300, 0), pixel(300, 47));
+        let joined = pixel(181, 143);
+        assert_ne!(joined, pixel(0, 143));
+        for y in 142..146 {
+            assert_eq!(pixel(181, y), joined);
+        }
+        for y in [143, 144, 191, 192] {
+            for x in 164..218 {
+                assert_eq!(pixel(x, y), joined, "seam at {x},{y}");
+            }
+        }
+        assert_eq!(pixel(181, 96), joined);
+        assert_ne!(pixel(144, 96), joined);
+    }
 }

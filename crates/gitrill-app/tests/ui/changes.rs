@@ -166,6 +166,9 @@ fn working_copy_jumps_to_line_in_diff() {
         }),
         "working copy diff should load"
     );
+    assert!(has_label(&mut harness, "unique marker line"));
+    harness.click(Role::Button, "Expand entire file");
+    harness.settle();
     assert!(
         !harness
             .all(Role::Label)
@@ -778,6 +781,64 @@ fn double_click_toggles_only_the_clicked_file() {
     assert_eq!(
         git_stdout(&repo, &["diff", "--name-only"]),
         "base.txt\nmain.txt\n"
+    );
+}
+
+#[test]
+fn hover_single_unterminated_lf_line_highlights_and_stages_the_target() {
+    let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    gitrill_app::translations::install();
+    cpui::i18n::set_language("en-US");
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    init_repo_for_working_copy(&repo);
+    let path = repo.join("NOTICE");
+    std::fs::write(repo.join(".gitattributes"), "NOTICE text eol=lf\n").unwrap();
+    std::fs::write(&path, "first\nmiddle\nlast\n").unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Base"]);
+    std::fs::write(&path, "first\nmiddle\nlast\n新增").unwrap();
+    let mut h = Harness::new(GitRillApp::for_test_open(repo.clone()));
+    h.resize(900, 600);
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Base")
+        .is_some()));
+    h.click(Role::Button, "Local Changes");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Label, "新增")
+        .is_some()));
+    h.hover(Role::Label, "last");
+    h.settle();
+    let (x, y) = h.get(Role::Label, "新增").center();
+    let sample = |h: &Harness<GitRillApp>, y: f32| {
+        let image = h.snapshot();
+        image.pixels[y as usize * image.width as usize + (x + 50.) as usize]
+    };
+    let before = (sample(&h, y), sample(&h, y - 24.));
+    h.hover(Role::Label, "新增");
+    h.settle();
+    assert_ne!(sample(&h, y), before.0);
+    assert_eq!(sample(&h, y - 24.), before.1);
+    let start = h.get(Role::Label, "新增").rect().x;
+    h.drag_at((start, y), (start + 55., y));
+    h.secondary_click_at((start + 10., y));
+    h.settle();
+    assert!(h.find(Role::Button, "Stage").is_none());
+    assert_eq!(
+        h.click(Role::MenuItem, "Copy").clipboard.as_deref(),
+        Some("新增")
+    );
+    h.click_at((start, y - 24.));
+    h.settle();
+    h.hover(Role::Label, "新增");
+    h.settle();
+    h.click(Role::Button, "Stage");
+    assert!(wait_until(&mut h, |h| h
+        .find(Role::Button, "Unstage File")
+        .is_some()));
+    assert_eq!(
+        git_stdout(&repo, &["show", ":NOTICE"]),
+        "first\nmiddle\nlast\n新增"
     );
 }
 
