@@ -344,13 +344,13 @@ fn session_round(app: &mut GitRillApp, git: &Git, paths: &[std::path::PathBuf]) 
         checkpoint(app, if pass == 0 { "initial" } else { "repeat" });
     }
     let held = Arc::downgrade(&app.repos[0].snapshot.commits);
-    app.close_tab(0);
+    app.release_repository(0);
     assert!(held.upgrade().is_none());
     checkpoint(app, "closed-first");
     query(app, &[1], 2, &counts[1..]);
     checkpoint(app, "after-retry");
-    app.close_tab(1);
-    app.close_tab(0);
+    app.release_repository(1);
+    app.release_repository(0);
     checkpoint(app, "closed-all");
 }
 

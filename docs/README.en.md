@@ -45,7 +45,7 @@ Choose **Open sample repository** on the welcome screen or in the command palett
 
 ### Work with your own repositories
 
-Drag a repository folder into the window, or open, clone or create one from the welcome screen. Scan a parent directory to import several projects, then organize them with groups, favorites and tabs.
+Drag a repository folder into the window, or open, clone or create one from the welcome screen. GitRill opens one repository at a time. Click its name in the toolbar to switch between the five most recent repositories. Closing the repository returns you to the repository library. Scan a parent directory to import projects and organize them with groups and favorites.
 
 - **Find the source of a change.** Search by author, message, SHA, path or content. Jump from file history or blame to the commit graph.
 - **Review files.** Text diffs show three lines around each change. Click a folded row to reveal just that section or expand the entire file from the toolbar. Compare images side by side, slide a divider across them or overlay two versions. Inspect binary files in hex.

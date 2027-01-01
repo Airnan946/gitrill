@@ -534,7 +534,7 @@ mod tests {
         let root = app.repos[0].path.clone();
         app.start_refresh(&Waker::new(|| {}), 0);
         let token = app.loading[&root].token.clone();
-        app.close_tab(0);
+        app.close_repository();
         assert!(token.is_cancelled());
         assert!(app.loading.is_empty());
     }
@@ -549,8 +549,10 @@ mod tests {
         let root = app.repos[0].path.clone();
         app.repos[0].commit_message = "my draft".into();
         app.spawn_mutation(&w, 0, MutationKind::Commit, |_, _| Ok(()));
-        app.close_tab(0);
+        app.close_repository();
         let old = request_id();
+        app.home.opening.insert(root.clone());
+        app.navigation.destination = Some(root.clone());
         let (fresh, _) = app.begin_load(&root, gitrill_state::RefreshScope::ALL);
         app.handle_background(
             BackgroundResult::RepoLoaded {
@@ -604,7 +606,7 @@ mod tests {
             git.commit(info, "TEST_SENTINEL", false).map(|_| ())
         });
         let id = app.writes[&root].id;
-        app.close_tab(0);
+        app.close_repository();
         assert!(app.pending_toast.as_deref().unwrap().contains("background"));
         assert!(app.writes.contains_key(&root));
         assert!(app.write_notices.queue.is_empty());
@@ -641,7 +643,7 @@ mod tests {
         let id = app.writes[&root].id;
         receive(&mut app, &w);
         let request = app.loading[&root].id;
-        app.close_tab(0);
+        app.close_repository();
         assert!(app.writes.is_empty());
         assert!(app.write_notices.queue[0].contains("Operation completed"));
         let bytes = Command::new("git")
@@ -689,7 +691,7 @@ mod tests {
             (Ok(()), "write-refresh-failed"),
         ] {
             let id = app.begin_write(&root, "Push".into(), None, false).unwrap();
-            app.close_tab(0);
+            app.close_repository();
             open(&mut app, &root);
             app.repos[0].commit_message = "new draft".into();
             app.repos[0].working.mutating = true;

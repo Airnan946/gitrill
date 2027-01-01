@@ -503,7 +503,7 @@ fn cached_walk_pages_and_filtered_search_keeps_its_original_scope() {
         );
     }
     let snapshot = app.repos[0].snapshot.clone();
-    app.close_tab(0);
+    app.close_repository();
     app.repos.push(OpenRepo::new(snapshot, None));
     assert_eq!(app.repos[0].view.search_cache.reserved_bytes(), 0);
     search(&mut app, "second full miss");

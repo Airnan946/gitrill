@@ -54,7 +54,14 @@ impl GitRillApp {
         if self.detail_height == 0.0 {
             self.detail_height = (ui.window_size().1 - 82.) * 0.40;
         }
-        let header = chrome::header(ui, self.nav_width, &self.repos, index, loading, &mut events);
+        let header = chrome::header(
+            ui,
+            self.nav_width,
+            &self.repos[index],
+            &self.prefs.recent_repos,
+            loading,
+            &mut events,
+        );
         let defaults = self.git_defaults();
         let sync_op = header.sync;
         let mode = header.mode.unwrap_or(self.repos[index].mode);
@@ -807,11 +814,14 @@ impl GitRillApp {
         if refresh {
             self.start_refresh(waker, index);
         }
-        if header.close {
-            self.close_tab(index);
+        if header.check_recent {
+            self.request_recent_check();
         }
-        if let Some(i) = header.switch {
-            self.show_repo(i);
+        if header.close {
+            self.close_repository();
+        }
+        if let Some(path) = header.switch {
+            self.open_or_switch(waker.clone(), path);
         }
     }
 }

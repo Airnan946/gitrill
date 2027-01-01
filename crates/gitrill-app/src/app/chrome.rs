@@ -215,18 +215,18 @@ pub(super) struct Header {
     pub checkout: Option<String>,
     pub refresh: bool,
     pub close: bool,
-    pub switch: Option<usize>,
+    pub check_recent: bool,
+    pub switch: Option<PathBuf>,
 }
 
 pub(super) fn header(
     ui: &mut Ui<'_>,
     sidebar: f32,
-    repos: &[OpenRepo],
-    index: usize,
+    repo: &OpenRepo,
+    recent: &[PathBuf],
     loading: bool,
     events: &mut refs::Actions,
 ) -> Header {
-    let repo = &repos[index];
     let snapshot = &repo.snapshot;
     let bare = snapshot.info.bare;
     let leading = |ui: &mut Ui<'_>, result: &mut Header| navigation(ui, repo, result);
@@ -237,7 +237,7 @@ pub(super) fn header(
             .branch
             .clone()
             .unwrap_or_else(|| t!("repo-detached").to_string());
-        let repo_name = repo_label(repos, index);
+        let repo_name = repo_label(recent, &repo.path);
         let budget = (width - if compact { 465. } else { 655. }).clamp(72., 360.);
         let font = cpui::Font::ui(ui.theme().font_size);
         let measure = |s: &str| ui.font_system().measure(font, s);
@@ -255,17 +255,27 @@ pub(super) fn header(
             .tooltip(repo.path.display())
             .when(width < 580., |b| b.icon_only())
             .response();
+        result.check_recent = folder.clicked();
         ui.dropdown_menu(&folder).children(|ui| {
-            for i in 0..repos.len() {
+            let current = repo.path.as_path();
+            for path in recent {
                 if ui
-                    .menu_item(repo_label(repos, i))
-                    .icon(if i == index { I::Check } else { I::Folder })
+                    .menu_item(repo_label(recent, path))
+                    .icon(if path == current {
+                        I::Check
+                    } else {
+                        I::History
+                    })
+                    .tooltip(path.display())
                     .clicked()
+                    && path != current
                 {
-                    result.switch = Some(i);
+                    result.switch = Some(path.clone());
                 }
             }
-            ui.menu_separator();
+            if !recent.is_empty() {
+                ui.menu_separator();
+            }
             if ui.menu_item(t!("library-title")).icon(I::Folders).clicked() {
                 result.tool = Some(Action::Welcome);
             }
@@ -279,7 +289,7 @@ pub(super) fn header(
             {
                 result.tool = Some(Action::Workspaces);
             }
-            if ui.menu_item(t!("tab-close")).icon(I::Close).clicked() {
+            if ui.menu_item(t!("repo-close")).icon(I::Close).clicked() {
                 result.close = true;
             }
         });
@@ -497,23 +507,21 @@ pub(super) fn more_button(ui: &mut Ui<'_>, key: &'static str, small: bool) -> cp
         .response()
 }
 
-fn repo_label(repos: &[OpenRepo], i: usize) -> String {
-    let repo = &repos[i];
-    let mut start = repo.path.as_path();
-    let mut label = repo.name.clone();
-    while repos
+fn repo_label(recent: &[PathBuf], path: &Path) -> String {
+    let mut label = path.file_name().map(Path::new).unwrap_or(path);
+    let mut parent = path.parent();
+    while recent
         .iter()
-        .enumerate()
-        .any(|(j, r)| j != i && r.name == repo.name && r.path.ends_with(&label))
+        .any(|other| other != path && other.ends_with(label))
     {
-        let Some(parent) = start.parent() else { break };
-        let Some(name) = parent.file_name() else {
-            return repo.path.display().to_string();
+        let Some(dir) = parent else { break };
+        let Some(base) = dir.parent() else {
+            return path.display().to_string();
         };
-        label = std::path::Path::new(name).join(label).display().to_string();
-        start = parent;
+        label = path.strip_prefix(base).unwrap_or(path);
+        parent = Some(base);
     }
-    label
+    label.display().to_string()
 }
 fn toolbar_label(s: &str, max: f32, measure: impl Fn(&str) -> f32) -> String {
     if measure(s) <= max {

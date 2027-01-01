@@ -105,7 +105,7 @@ fn late_working_read_cannot_upgrade_or_consume_a_reopened_sessions_read() {
     let old = hold_working(&mut app, &w);
     app.start_refresh(&w, 0);
     let token = app.loading[&root].token.clone();
-    app.close_tab(0);
+    app.close_repository();
     assert!(token.is_cancelled());
     open(&mut app, &root);
     std::fs::write(root.join("new"), "edit").unwrap();

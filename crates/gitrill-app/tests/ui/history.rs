@@ -908,7 +908,7 @@ fn disambiguates_names_and_opens_author_search_from_changes() {
     if h.find(Role::Button, &b).is_some() {
         h.click(Role::Button, &b);
         h.click(Role::MenuItem, &a);
-        h.frame();
+        assert!(wait_until(&mut h, |h| h.find(Role::Button, &a).is_some()));
     }
     h.click(Role::Button, &a);
     h.click(Role::MenuItem, &b);

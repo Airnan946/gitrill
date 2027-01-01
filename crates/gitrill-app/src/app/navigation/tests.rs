@@ -14,7 +14,7 @@ fn repository(parent: &Path, name: &str) -> PathBuf {
 }
 
 // Pause delivery after a real snapshot read. Other results, such as detail
-// reads from the current tab, must still be allowed through.
+// reads from the current session, must still be allowed through.
 fn held_open(app: &mut GitRillApp, path: &Path, waker: &Waker) -> BackgroundResult {
     app.start_open(waker.clone(), path.to_owned());
     loop {
@@ -46,8 +46,9 @@ fn last_open_wins_in_both_completion_orders() {
             app.handle_background(last, &w);
         }
         assert_eq!(app.active_repo().unwrap().path, b);
-        assert_eq!(app.repos.len(), 2);
+        assert_eq!(app.repos.len(), 1);
         assert_eq!(app.prefs.recent_repos.len(), 2);
+        assert_eq!(app.prefs.recent_repos, &[b.clone(), a.clone()]);
     }
 }
 
@@ -76,7 +77,7 @@ fn late_opens_preserve_navigation_and_never_retarget_dialogs() {
     h.click(Role::Button, "first");
     h.click(Role::MenuItem, "last");
     h.app.handle_background(late, &w);
-    assert_eq!(h.app.active_repo().unwrap().path, b);
+    wait_for_repo(&mut h, &b);
 
     for title in [
         "GitFlow",
@@ -106,7 +107,7 @@ fn late_opens_preserve_navigation_and_never_retarget_dialogs() {
     h.click(Role::Button, "Custom Actions…");
     assert!(h.find(Role::Button, "Run Probe").is_some());
     let old = h.app.active_repo().unwrap().path.clone();
-    h.app.close_tab(h.app.active_repo.unwrap());
+    h.app.close_repository();
     let reopened = held_open(&mut h.app, &old, &w);
     h.app.handle_background(reopened, &w);
     h.frame();
@@ -284,7 +285,7 @@ fn amend_requires_refresh_and_reselection_even_at_same_commit() {
 }
 
 #[test]
-fn alias_snapshot_never_overwrites_newer_session_or_reopens_closed_tab() {
+fn alias_snapshot_never_overwrites_newer_session_or_reopens_closed_repository() {
     let tmp = tempfile::tempdir().unwrap();
     let root = repository(tmp.path(), "live");
     let folder = root.join("child");
@@ -306,7 +307,7 @@ fn alias_snapshot_never_overwrites_newer_session_or_reopens_closed_tab() {
             .any(|c| c.path == "new")
     );
     let late = held_open(&mut app, &folder, &w);
-    app.close_tab(0);
+    app.close_repository();
     app.handle_background(late, &w);
     assert!(app.repos.is_empty());
 }
@@ -416,7 +417,7 @@ fn repeated_repository_sessions_release_history_and_graph() {
         assert!(repo.watcher.is_some());
         let commits = Arc::downgrade(&repo.snapshot.commits);
         let graph = Arc::downgrade(&repo.default_graph);
-        app.close_tab(0);
+        app.close_repository();
         assert!(app.repos.is_empty() && app.active_repo.is_none());
         assert!(app.loading.is_empty() && app.home.opening.is_empty());
         assert!(app.writes.is_empty());
@@ -568,4 +569,185 @@ fn same_commit_branch_switch_during_working_refresh_gets_a_full_snapshot() {
     let snapshot = &app.repos[0].snapshot;
     assert_eq!(snapshot.head, head);
     assert_eq!(snapshot.changes, git_cli.status(&snapshot.info).unwrap());
+}
+
+#[test]
+fn repository_menu_keeps_five_unique_opens_and_reopens_closed_repositories() {
+    install_translations();
+    let tmp = tempfile::tempdir().unwrap();
+    let config = tmp.path().join("settings");
+    let mut app = GitRillApp::with_preferences_dir(None, None, Some(config.clone()));
+    let w = Waker::new(|| {});
+    let paths = ["tools", "docs", "mobile", "server", "client", "desktop"]
+        .map(|name| repository(tmp.path(), name));
+    for path in &paths {
+        let read = held_open(&mut app, path, &w);
+        app.handle_background(read, &w);
+    }
+    let mut h = Harness::with(
+        cpui_test::Setup::new()
+            .size(900, 600)
+            .theme(gitrill_ui::dark()),
+        app,
+    );
+    h.frame();
+    h.click(Role::Button, "desktop");
+    h.frame();
+    let labels = h
+        .all(Role::MenuItem)
+        .iter()
+        .take(5)
+        .map(|item| item.name().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(labels, ["desktop", "client", "server", "mobile", "docs"]);
+    assert!(h.find(Role::MenuItem, "tools").is_none());
+    assert!(h.find(Role::MenuItem, "Other open repositories").is_none());
+    let history = Arc::downgrade(&h.app.repos[0].snapshot.commits);
+    h.app.repos[0].commit_message = "in progress".into();
+    h.click(Role::MenuItem, "client");
+    wait_for_repo(&mut h, &paths[4]);
+    assert!(history.upgrade().is_none());
+    assert!(h.app.repos[0].commit_message.is_empty());
+    h.click(Role::Button, "client");
+    h.click(Role::MenuItem, "desktop");
+    wait_for_repo(&mut h, &paths[5]);
+    assert_eq!(h.app.repos[0].commit_message, "in progress");
+    h.click(Role::Button, "desktop");
+    h.click(Role::MenuItem, "Close repository");
+    h.frame();
+    assert!(h.app.repos.is_empty());
+    assert_eq!(h.app.page, Page::Welcome);
+    assert!(h.app.active_repo.is_none());
+    assert!(h.find(Role::TextInput, "Search name or path").is_some());
+    drop(h);
+
+    let mut app = GitRillApp::with_preferences_dir(None, None, Some(config));
+    assert_eq!(
+        app.prefs.recent_repos,
+        [5, 4, 3, 2, 1].map(|i| paths[i].clone())
+    );
+    let read = held_open(&mut app, &paths[5], &w);
+    app.handle_background(read, &w);
+    let mut h = Harness::with(
+        cpui_test::Setup::new()
+            .size(1280, 800)
+            .theme(gitrill_ui::light()),
+        app,
+    );
+    h.frame();
+    h.click(Role::Button, "desktop");
+    h.click(Role::MenuItem, "server");
+    wait_for_repo(&mut h, &paths[3]);
+    let missing = tmp.path().canonicalize().unwrap().join("missing");
+    let failed = held_open(&mut h.app, &missing, &w);
+    h.app.handle_background(failed, &w);
+    assert_eq!(h.app.active_repo().unwrap().path, paths[3]);
+    assert_eq!(
+        h.app.prefs.recent_repos,
+        [3, 5, 4, 2, 1].map(|i| paths[i].clone())
+    );
+}
+
+fn wait_for_repo(h: &mut Harness<GitRillApp>, path: &Path) {
+    for _ in 0..500 {
+        h.frame();
+        if h.app.active_repo().is_some_and(|repo| repo.path == path) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(h.app.active_repo().unwrap().path, path);
+    assert_eq!(h.app.repos.len(), 1);
+}
+
+#[test]
+fn close_while_switching_cannot_restore_another_repository() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = repository(tmp.path(), "first");
+    let b = repository(tmp.path(), "last");
+    let w = Waker::new(|| {});
+    let mut app = GitRillApp::for_test();
+    let opened = held_open(&mut app, &a, &w);
+    app.handle_background(opened, &w);
+    let late = held_open(&mut app, &b, &w);
+    app.close_repository();
+    app.handle_background(late, &w);
+    assert_eq!(app.page, Page::Welcome);
+    assert!(app.repos.is_empty() && app.loading.is_empty());
+    assert_eq!(app.prefs.recent_repos, [a]);
+}
+
+#[test]
+fn deleted_repositories_are_pruned_at_startup_and_on_menu_open() {
+    install_translations();
+    let tmp = tempfile::tempdir().unwrap();
+    let config = tmp.path().join("config");
+    let a = repository(tmp.path(), "first");
+    let b = repository(tmp.path(), "second");
+    let c = repository(tmp.path(), "third");
+    let w = Waker::new(|| {});
+    let mut app = GitRillApp::with_preferences_dir(None, None, Some(config.clone()));
+    for path in [&a, &b, &c] {
+        let opened = held_open(&mut app, path, &w);
+        app.handle_background(opened, &w);
+    }
+    drop(app);
+    std::fs::remove_dir_all(&a).unwrap();
+    let app = GitRillApp::with_preferences_dir(None, None, Some(config.clone()));
+    let mut h = Harness::new(app);
+    for _ in 0..150 {
+        h.frame();
+        if h.app.prefs.recent_repos.len() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(h.app.prefs.recent_repos, [c.clone(), b.clone()]);
+    assert!(!h.app.library_index().paths.contains(&a));
+    h.click(Role::Button, "third");
+    wait_for_repo(&mut h, &c);
+    std::fs::remove_dir_all(b.join(".git")).unwrap();
+    h.click(Role::Button, "third");
+    for _ in 0..150 {
+        h.frame();
+        if h.app.prefs.recent_repos.len() == 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(h.find(Role::MenuItem, "second").is_none());
+    assert!(h.find(Role::MenuItem, "third").is_some());
+    drop(h);
+    let app = GitRillApp::with_preferences_dir(None, None, Some(config));
+    assert_eq!(app.prefs.recent_repos, [c]);
+    assert!(b.is_dir());
+}
+
+#[test]
+fn history_checks_keep_bare_and_linked_repositories() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = repository(tmp.path(), "work");
+    git(tmp.path(), &["init", "--bare", "bare"]);
+    git(&root, &["worktree", "add", "--detach", "../linked"]);
+    for path in [root, tmp.path().join("bare"), tmp.path().join("linked")] {
+        assert!(!super::repository_missing(&path));
+    }
+}
+
+#[test]
+fn deleted_nested_repository_cannot_redirect_to_its_parent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let parent = repository(tmp.path(), "parent");
+    let nested = repository(&parent, "nested");
+    let w = Waker::new(|| {});
+    let mut app = GitRillApp::for_test();
+    let first = held_open(&mut app, &nested, &w);
+    app.handle_background(first, &w);
+    app.close_repository();
+    std::fs::remove_dir_all(nested.join(".git")).unwrap();
+    let stale = held_open(&mut app, &nested, &w);
+    app.handle_background(stale, &w);
+    assert!(app.repos.is_empty());
+    assert_eq!(app.page, Page::Welcome);
+    assert!(!app.prefs.recent_repos.contains(&parent));
 }

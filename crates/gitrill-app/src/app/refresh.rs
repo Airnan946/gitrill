@@ -117,18 +117,6 @@ impl GitRillApp {
                     graph,
                 } = *loaded;
                 let root = snapshot.info.root.clone();
-                if self
-                    .navigation
-                    .closed
-                    .get(&root)
-                    .is_some_and(|closed| *closed > request)
-                {
-                    self.home.placements.remove(&request_path);
-                    return;
-                }
-                self.navigation
-                    .closed
-                    .retain(|_, id| self.loading.values().any(|load| load.id < *id));
                 if opening {
                     self.home.invalidate_library();
                 }
@@ -136,10 +124,14 @@ impl GitRillApp {
                     if let Some(placement) = self.home.placements.remove(&request_path) {
                         placement.apply(&mut self.prefs, &root);
                     }
-                    self.prefs.add_recent(&root);
+                    self.remember_open(&root, request);
                     self.save_preferences();
                 }
                 let existing = self.repos.iter().position(|repo| repo.path == root);
+                // A superseded open may contribute to recents, never a hidden session.
+                if !activate && existing.is_none() {
+                    return;
+                }
                 if let Some(index) = existing
                     && (root != request_path || request < self.repos[index].session)
                 {
@@ -226,9 +218,8 @@ impl GitRillApp {
                             .position(|c| c.subject == "Highlight matches in search results")
                             .or(opened.selected_commit);
                     }
-                    self.home.invalidate_library();
-                    self.repos.push(opened);
-                    self.repos.len() - 1
+                    self.replace_repository(opened);
+                    0
                 };
                 self.error = None;
                 if activate {
@@ -237,6 +228,7 @@ impl GitRillApp {
                 self.request_detail_if_needed(waker, index);
             }
             Err(error) => {
+                self.request_recent_check();
                 if let Some(repo) = self.repos.iter_mut().find(|r| r.path == request_path) {
                     repo.working.amend_refresh_failed = true;
                     repo.refresh_error =
@@ -366,6 +358,9 @@ impl GitRillApp {
     ) {
         let (request, token) = self.begin_load(&request_path, RefreshScope::ALL);
         let current = self.repos.iter().find(|repo| repo.path == request_path);
+        // A stale worktree path must never silently open its enclosing repository.
+        let expected_root = (current.is_some() || self.prefs.recent_repos.contains(&request_path))
+            .then(|| request_path.clone());
         let watch = current.is_none_or(|r| r.watcher.is_none());
         let limit = current.map_or(DEFAULT_LOG_LIMIT, |r| {
             r.snapshot.commits.len().max(DEFAULT_LOG_LIMIT)
@@ -381,6 +376,9 @@ impl GitRillApp {
                     git.add_safe_directory(&directory, None)?;
                 }
                 let info = git.open(&path)?;
+                if expected_root.is_some_and(|root| root != info.root) {
+                    return Err(GitError::NotRepository("not a git repository".into()));
+                }
                 let watcher = if watch {
                     RepositoryWatcher::with_notify(
                         &info,

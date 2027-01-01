@@ -1,7 +1,7 @@
 use super::*;
 
 impl GitRillApp {
-    pub(in crate::app) fn workspaces_dialog(&mut self, ui: &mut Ui<'_>, waker: &Waker) {
+    pub(in crate::app) fn workspaces_dialog(&mut self, ui: &mut Ui<'_>) {
         if !ui.is_dialog_open("workspaces") {
             return;
         }
@@ -26,7 +26,7 @@ impl GitRillApp {
             .map(|repo| repo.path.clone());
         let mut add = false;
         let mut delete = None;
-        let mut open_all = None;
+        let mut show_group = None;
         let mut cancel = false;
         chrome::dialog(ui, "workspaces", t!("workspaces-title"), |ui| {
             ui.column().w_fill().gap(8).children(|ui| {
@@ -74,7 +74,7 @@ impl GitRillApp {
                         if ui
                             .button(format!(
                                 "{} {}",
-                                t!("workspaces-open-all"),
+                                t!("workspaces-view"),
                                 t!("library-default")
                             ))
                             .ghost()
@@ -82,13 +82,7 @@ impl GitRillApp {
                             .disabled(library.defaults.is_empty())
                             .clicked()
                         {
-                            open_all = Some(
-                                library
-                                    .defaults
-                                    .iter()
-                                    .map(|&i| library.paths[i].clone())
-                                    .collect(),
-                            );
+                            show_group = Some(None);
                         }
                     });
                 if !groups.is_empty() {
@@ -147,17 +141,17 @@ impl GitRillApp {
                                         ui.show_file_dialog("workspace-folder", dialog);
                                     }
                                     if ui
-                                        .button(t!("workspaces-open-all"))
+                                        .button(t!("workspaces-view"))
                                         .aria_label(format!(
                                             "{} {}",
-                                            t!("workspaces-open-all"),
+                                            t!("workspaces-view"),
                                             group.name
                                         ))
                                         .small()
                                         .disabled(group.repos.is_empty())
                                         .clicked()
                                     {
-                                        open_all = Some(group.repos.clone());
+                                        show_group = Some(Some(group.name.clone()));
                                     }
                                     if ui
                                         .button(t!("workspaces-delete"))
@@ -193,7 +187,6 @@ impl GitRillApp {
                         self.prefs.workspaces.len() - 1
                     });
                 self.prefs.move_to_group(&root, Some(index));
-                self.prefs.add_recent(&root);
                 self.home.invalidate_library();
                 self.schedule_save(Some("toast-workspace-added"));
                 draft.name.clear();
@@ -223,12 +216,10 @@ impl GitRillApp {
             self.home.invalidate_library();
             self.schedule_save(Some("toast-workspace-deleted"));
         }
-        if let Some(repos) = open_all {
+        if let Some(group) = show_group {
             self.workspace_draft = None;
             ui.close_dialog("workspaces");
-            for path in repos {
-                self.start_open(waker.clone(), path);
-            }
+            self.show_group(group);
             return;
         }
         self.workspace_draft = Some(draft);

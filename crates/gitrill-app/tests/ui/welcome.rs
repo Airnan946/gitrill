@@ -65,7 +65,7 @@ fn welcome_has_open_repository_action() {
 }
 
 #[test]
-fn switches_open_repositories_from_the_header() {
+fn switches_recent_repositories_from_the_header() {
     let _guard = TRANSLATIONS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     gitrill_app::translations::install();
     cpui::i18n::set_language("en-US");
@@ -86,7 +86,7 @@ fn switches_open_repositories_from_the_header() {
             h.find(Role::Button, "first-repo").is_some()
                 && h.find(Role::Button, "second-repo").is_some()
         }),
-        "both repositories should open as tabs"
+        "both repositories should be in the library"
     );
 
     harness.click(Role::Button, "first-repo");
@@ -94,7 +94,7 @@ fn switches_open_repositories_from_the_header() {
         wait_until(&mut harness, |h| {
             h.find(Role::Button, "First main subject").is_some()
         }),
-        "first tab should show its history"
+        "first repository should show its history"
     );
     harness.click(Role::Button, "first-repo");
     harness.click(Role::MenuItem, "second-repo");
@@ -102,7 +102,7 @@ fn switches_open_repositories_from_the_header() {
         wait_until(&mut harness, |h| {
             h.find(Role::Button, "Second main subject").is_some()
         }),
-        "second tab should show its history"
+        "second repository should show its history"
     );
 }
 
@@ -158,7 +158,7 @@ fn workspaces_dialog_groups_repositories_on_welcome_page() {
                 .any(|label| label.name() == Some("Moved to group"))
                 && h.find(
                     Role::Button,
-                    "Open All CloudNotes-Integration-Verification-Release-Review-Team-0",
+                    "View CloudNotes-Integration-Verification-Release-Review-Team-0",
                 )
                 .is_some()
                 && h.find(
@@ -178,7 +178,10 @@ fn workspaces_dialog_groups_repositories_on_welcome_page() {
         )
         .rect();
     assert!(r.x + r.w <= 706., "{r:?}");
-    harness.click(Role::Button, "Cancel");
+    harness.click(
+        Role::Button,
+        "View CloudNotes-Integration-Verification-Release-Review-Team-0",
+    );
     assert!(
         wait_until(&mut harness, |h| {
             h.find(Role::Dialog, "Manage groups").is_none()
@@ -186,7 +189,6 @@ fn workspaces_dialog_groups_repositories_on_welcome_page() {
         "workspaces dialog should close"
     );
     let canonical = std::fs::canonicalize(&repo).unwrap();
-    harness.click(Role::Button, "Welcome");
     assert!(
         wait_until(&mut harness, |h| {
             h.find(Role::Button, "Change group for repo (currently CloudNotes-Integration-Verification-Release-Review-Team-0)")

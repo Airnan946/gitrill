@@ -1,4 +1,4 @@
-//! CPUI application shell: workspace tabs, repository browser, history search/detail,
+//! CPUI application shell: single-repository browser, history search/detail,
 //! command palette and repository management.
 
 pub(crate) mod amend;
@@ -787,7 +787,7 @@ impl GitRillApp {
         Self::with_state(Preferences::default(), None, vec![path])
     }
 
-    /// Test constructor that opens several paths, for workspace tab tests.
+    /// Test constructor for concurrent requests with one active destination.
     pub fn for_test_open_many(paths: Vec<PathBuf>) -> GitRillApp {
         Self::with_state(Preferences::default(), None, paths)
     }
@@ -1265,39 +1265,6 @@ impl GitRillApp {
         }
         self.start_view(waker, index);
     }
-
-    fn close_tab(&mut self, index: usize) {
-        if index >= self.repos.len() {
-            return;
-        }
-        self.navigation.destination = None;
-        self.home.invalidate_library();
-        let removed = self.repos.remove(index);
-        if !self.loading.is_empty() {
-            self.navigation
-                .closed
-                .insert(removed.path.clone(), request_id());
-        }
-        if let Some(load) = self.loading.remove(&removed.path) {
-            load.token.cancel();
-        }
-        self.detach_write(&removed.path);
-        self.home.opening.remove(&removed.path);
-        match self.active_repo {
-            Some(active) if active == index => {
-                if self.repos.is_empty() {
-                    self.active_repo = None;
-                    if self.page == Page::Repository {
-                        self.page = Page::Welcome;
-                    }
-                } else {
-                    self.active_repo = Some(active.min(self.repos.len() - 1));
-                }
-            }
-            Some(active) if active > index => self.active_repo = Some(active - 1),
-            _ => {}
-        }
-    }
 }
 
 fn locate_diff_line(model: &diff::Diff, line: usize, single_column: bool) -> Option<usize> {
@@ -1551,7 +1518,7 @@ impl App for GitRillApp {
         self.gitflow_dialog(ui, &waker);
         self.links_dialog(ui);
         self.custom_actions_dialog(ui, &waker);
-        self.workspaces_dialog(ui, &waker);
+        self.workspaces_dialog(ui);
         self.history_filter_dialog(ui, &waker);
         self.goto_line_dialog(ui);
         self.apply_patch_dialog(ui, &waker);

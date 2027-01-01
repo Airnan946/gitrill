@@ -39,7 +39,7 @@ impl GitProgram {
 
 pub const APP_DIR_NAME: &str = "gitrill";
 pub const PREFERENCES_FILE: &str = "preferences.json";
-const MAX_RECENT_REPOS: usize = 20;
+pub const MAX_RECENT_OPENED: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -120,6 +120,9 @@ pub struct Preferences {
     pub shortcuts: std::collections::BTreeMap<String, String>,
     pub avatar_folder: Option<PathBuf>,
     pub recent_repos: Vec<PathBuf>,
+    /// Transitional builds saved a separate, opens-only list. Prefer it once.
+    #[serde(default, rename = "recent_opened", skip_serializing)]
+    pub legacy_opened: Option<Vec<PathBuf>>,
 }
 
 impl Default for Preferences {
@@ -151,6 +154,7 @@ impl Default for Preferences {
             shortcuts: Default::default(),
             avatar_folder: None,
             recent_repos: Vec::new(),
+            legacy_opened: None,
         }
     }
 }
@@ -190,8 +194,18 @@ impl Preferences {
     pub fn try_load_from(dir: &Path) -> std::io::Result<Preferences> {
         let path = dir.join(PREFERENCES_FILE);
         match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidData)),
+            Ok(bytes) => {
+                let mut prefs: Self = serde_json::from_slice(&bytes)
+                    .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidData))?;
+                if let Some(opened) = prefs.legacy_opened.take() {
+                    prefs.recent_repos = opened;
+                }
+                let paths = &mut prefs.recent_repos;
+                let mut seen = std::collections::HashSet::new();
+                paths.retain(|path| seen.insert(path.clone()));
+                paths.truncate(MAX_RECENT_OPENED);
+                Ok(prefs)
+            }
             Err(e)
                 if e.kind() == std::io::ErrorKind::NotFound
                     && path
@@ -243,13 +257,12 @@ impl Preferences {
         if self.group_index(root).is_none() {
             self.default_repos.insert(root.to_owned());
         }
-        self.record_recent(root.to_owned());
     }
 
     fn record_recent(&mut self, path: PathBuf) {
         self.recent_repos.retain(|existing| existing != &path);
         self.recent_repos.insert(0, path);
-        self.recent_repos.truncate(MAX_RECENT_REPOS);
+        self.recent_repos.truncate(MAX_RECENT_OPENED);
     }
 }
 
@@ -332,7 +345,7 @@ mod tests {
             ..Default::default()
         });
         prefs.delete_group("Work");
-        for i in 0..=MAX_RECENT_REPOS {
+        for i in 0..=MAX_RECENT_OPENED {
             prefs.add_recent(&dir.path().join(i.to_string()));
         }
         prefs.save_to(dir.path()).unwrap();
@@ -407,6 +420,27 @@ mod tests {
         assert_eq!(
             Preferences::try_load_from(dir.path()).unwrap_err().kind(),
             std::io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn legacy_open_history_keeps_five_distinct_roots_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(PREFERENCES_FILE);
+        std::fs::write(&file, br#"{"recent_repos":["a","b","a","c","d","e","f"]}"#).unwrap();
+        let prefs = Preferences::try_load_from(dir.path()).unwrap();
+        assert_eq!(
+            prefs.recent_repos,
+            ["a", "b", "c", "d", "e"].map(PathBuf::from)
+        );
+        std::fs::write(&file, br#"{"recent_repos":["scan"],"recent_opened":[]}"#).unwrap();
+        let prefs = Preferences::try_load_from(dir.path()).unwrap();
+        prefs.save_to(dir.path()).unwrap();
+        assert!(
+            Preferences::try_load_from(dir.path())
+                .unwrap()
+                .recent_repos
+                .is_empty()
         );
     }
 

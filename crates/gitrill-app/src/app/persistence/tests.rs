@@ -50,7 +50,7 @@ fn scan_keeps_all_selected_repositories_across_restart() {
     }
     drop(h);
     let restarted = GitRillApp::with_preferences_dir(None, None, Some(dir));
-    assert_eq!(restarted.prefs.recent_repos.len(), 20);
+    assert!(restarted.prefs.recent_repos.is_empty());
     assert_eq!(restarted.library_index().paths.len(), 21);
     assert_eq!(restarted.prefs.workspaces[0].repos, [paths[15].clone()]);
     assert!(!restarted.prefs.default_repos.contains(&paths[15]));

@@ -69,7 +69,6 @@ pub(super) struct Updates {
     started: bool,
     restarted: bool,
     logo: std::cell::OnceCell<Bitmap>,
-    restoring: Option<install::Session>,
     job: Option<Job>,
     offer: Option<Offer>,
     notice: Option<&'static str>,
@@ -91,8 +90,8 @@ impl Drop for Updates {
 }
 impl GitRillApp {
     pub(crate) fn resume_update(&mut self, session: install::Session) {
-        self.pending_open.clone_from(&session.paths);
-        self.updates.restoring = Some(session);
+        // A handoff from a multi-repository build can include inactive paths.
+        self.pending_open = session.active.into_iter().collect();
         self.updates.restarted = true;
     }
     fn safe_restart(&self) -> bool {
@@ -152,17 +151,13 @@ impl GitRillApp {
             .offer
             .as_ref()
             .map(|o| (o.release.clone(), o.kind));
+        let active = self
+            .active_repo()
+            .filter(|r| self.page == Page::Repository && !self.home.is_sample(&r.path))
+            .map(|r| r.path.clone());
         let session = install::Session {
-            paths: self
-                .repos
-                .iter()
-                .filter(|r| !self.home.is_sample(&r.path))
-                .map(|r| r.path.clone())
-                .collect(),
-            active: self
-                .active_repo()
-                .filter(|r| !self.home.is_sample(&r.path))
-                .map(|r| r.path.clone()),
+            paths: active.iter().cloned().collect(),
+            active,
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(AtomicU8::new(0));
@@ -214,28 +209,6 @@ impl GitRillApp {
                 ui.request_repaint();
             }
             return false;
-        }
-        if self.home.opening.is_empty()
-            && self.pending_open.is_empty()
-            && let Some(session) = self.updates.restoring.take()
-        {
-            self.repos.sort_by_key(|repo| {
-                session
-                    .paths
-                    .iter()
-                    .position(|p| p == &repo.path)
-                    .unwrap_or(usize::MAX)
-            });
-            if let Some(idx) = self
-                .repos
-                .iter()
-                .position(|repo| session.active.as_ref() == Some(&repo.path))
-            {
-                self.show_repo(idx);
-            } else {
-                self.active_repo = None;
-                self.page = Page::Welcome;
-            }
         }
         if native && std::mem::take(&mut self.updates.restarted) {
             thread::spawn(|| {
@@ -870,6 +843,22 @@ mod tests {
         assert_eq!(document_ref(Some("refs/heads/main")), "main");
         assert_eq!(document_ref(Some("refs/tags/other")), "main");
         assert_eq!(document_ref(Some(&format!("refs/tags/{tag}"))), tag);
+    }
+
+    #[test]
+    fn update_restores_only_the_previous_active_repository() {
+        let mut app = GitRillApp::for_test();
+        let paths = vec![PathBuf::from("first"), PathBuf::from("second")];
+        app.resume_update(install::Session {
+            paths: paths.clone(),
+            active: Some(paths[0].clone()),
+        });
+        assert_eq!(app.pending_open, paths[..1]);
+        app.resume_update(install::Session {
+            paths,
+            active: None,
+        });
+        assert!(app.pending_open.is_empty());
     }
 
     #[test]

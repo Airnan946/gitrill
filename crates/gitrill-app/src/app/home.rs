@@ -81,8 +81,16 @@ impl Home {
     }
 }
 impl GitRillApp {
+    pub(super) fn show_group(&mut self, group: Option<String>) {
+        self.navigation.destination = None;
+        self.page = Page::Welcome;
+        self.home.query.clear();
+        self.home.filter = group.map_or(Filter::DefaultGroup, Filter::Group);
+    }
+
     pub(super) fn poll_home(&mut self, ui: &mut Ui<'_>) {
         self.poll_git_program(ui);
+        self.poll_recent(ui);
         if matches!(self.home.sample, Read::Pending(_)) {
             self.home.sample.poll();
             match &self.home.sample {
@@ -465,8 +473,8 @@ impl GitRillApp {
                 }
                 LibraryAction::Forget => {
                     // Remove the entry from every collection and leave files on disk.
-                    if let Some(index) = self.repos.iter().position(|r| r.path == path) {
-                        self.close_tab(index);
+                    if self.repos.iter().any(|r| r.path == path) {
+                        self.close_repository();
                     } else if self.home.opening.remove(&path)
                         && let Some(load) = self.loading.remove(&path)
                     {
@@ -474,6 +482,7 @@ impl GitRillApp {
                     }
                     self.prefs.default_repos.remove(&path);
                     self.prefs.recent_repos.retain(|p| p != &path);
+                    self.forget_recent_state(&path);
                     self.prefs.favorites.remove(&path);
                     self.home.placements.remove(&path);
                     for workspace in &mut self.prefs.workspaces {
@@ -491,11 +500,7 @@ impl GitRillApp {
             ui.open_dialog("group");
         }
         if let Some(p) = open {
-            if let Some(i) = self.repos.iter().position(|r| r.path == p) {
-                self.show_repo(i);
-            } else {
-                self.start_open(ui.waker(), p);
-            }
+            self.open_or_switch(ui.waker(), p);
         }
     }
     pub(super) fn open_folder_form(&mut self, ui: &mut Ui<'_>) {

@@ -22,6 +22,8 @@ GitRill 用 Rust 和 CPUI 构建原生桌面界面。仓库数据由本机 Git �
 
 [偏好存储](../crates/gitrill-state/src/preferences.rs)管理配置目录和 JSON 文件。显式设置的 `GITRILL_CONFIG_DIR` 优先。Windows 便携版通过可执行文件旁的 `gitrill.portable` 标志使用同目录下的 `data` 保存偏好，安装版继续使用系统配置目录。[应用层](../crates/gitrill-app/src/app/persistence.rs)合并连续修改，串行写入临时文件并替换原文件，正常退出时完成待保存的修改。读取失败时保护原文件。三种语言的界面文案位于 [locales](../crates/gitrill-app/locales)。
 
+[仓库切换菜单](../crates/gitrill-app/src/app/chrome.rs)和仓库管理共用最多 5 条按打开顺序去重的工作树根路径。旧配置优先读取 recent_opened，后续只写 recent_repos。扫描导入、收藏和分组单独保存。[导航](../crates/gitrill-app/src/app/navigation.rs)在启动、打开菜单、关闭仓库和定时检查时通过后台任务核对路径，区分普通仓库、关联工作树和裸仓库。重新打开会取消旧检查，避免过期结果删除新记录。
+
 [日期时间显示](../crates/gitrill-app/src/datetime.rs)由应用层统一处理。提交列表只格式化可见行，使用 Git 提供的提交日期及原始时区。只有 Unix 时间戳的数据按本机时区转换。历史筛选在提交查询前把匹配所选格式的日期转换为 ISO 日期，其他 Git 时间表达式原样传递。切换显示偏好不会触发仓库重读。
 
 ## 从打开仓库到显示页面
@@ -30,7 +32,7 @@ GitRill 用 Rust 和 CPUI 构建原生桌面界面。仓库数据由本机 Git �
 
 1. [刷新调度](../crates/gitrill-app/src/app/refresh.rs)在后台发现 Git、解析工作树和 Git 目录，建立监听并读取[仓库快照](../crates/gitrill-state/src/repo.rs)。快照包含 HEAD、工作区变更、首页提交、引用、远端、贮藏、工作树、子模块和进行中的操作。
 2. 后台任务通过消息通道返回结果并唤醒界面。应用按仓库、会话和请求编号判断结果是否有效。同一路径关闭后重开会创建新会话，旧请求不能覆盖新页面的选择和草稿。
-3. [仓库页面](../crates/gitrill-app/src/app/repository.rs)组合历史、本地更改和文件预览。每个标签页分别维护筛选、选中项、滚动位置和进行中的读取。切换文件或对比版本时取消旧请求，并丢弃迟到的结果。
+3. [仓库页面](../crates/gitrill-app/src/app/repository.rs)一次只保留一个活动仓库。并发打开时，只有最后指定的仓库可在成功加载后替换当前会话。切换会释放旧监听、历史与预览，普通提交的未提交消息可在本次运行的最近列表内临时保留。明确关闭仓库会取消待打开请求并返回仓库管理。更新重启仅恢复之前正在查看的仓库。
 
 ### 读取与监听
 
@@ -60,7 +62,7 @@ GitRill 用 Rust 和 CPUI 构建原生桌面界面。仓库数据由本机 Git �
 
 [Git 执行器](../crates/gitrill-git/src/runner.rs)按参数数组启动 Git，指定工作目录，处理标准输入、输出、进度和取消。路径与引用分开传递，文件列表优先使用 NUL 分隔的机器可读输出。用户配置的自定义动作由命令解释器执行。
 
-[写入调度](../crates/gitrill-app/src/app/writes.rs)按规范化的工作树根路径串行执行，收到写后刷新结果后解除占用。写入成功但刷新失败时单独提示，避免用户误以为需要重复执行。关闭标签页后仍可接收操作结果。
+[写入调度](../crates/gitrill-app/src/app/writes.rs)按规范化的工作树根路径串行执行，收到写后刷新结果后解除占用。写入成功但刷新失败时单独提示，避免用户误以为需要重复执行。关闭仓库后仍可接收操作结果。
 
 | 操作 | 执行前的约束 |
 |---|---|

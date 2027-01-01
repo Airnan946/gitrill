@@ -27,7 +27,7 @@ workspaces-count = { $count ->
     }
 workspaces-name = Group name
 workspaces-add = Move current repository to group
-workspaces-open-all = Open All
+workspaces-view = View
 workspaces-delete = Delete
 workspaces-current-repo = Current repository
 workspaces-no-current = No active repository
@@ -392,7 +392,7 @@ tag-copy-sha = Copy Commit SHA
 toast-commit-checked-out = Commit checked out
 toast-tag-checked-out = Tag checked out
 toast-copied = Copied
-tab-close = Close tab
+repo-close = Close repository
 nav-open = Open
 nav-commands = Commands
 palette-title = Command palette
